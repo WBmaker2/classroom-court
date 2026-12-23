@@ -24,8 +24,8 @@
 - 클라이언트: `src/realtime/firebase-app.ts`(앱·Firestore·Functions·App Check 공통 초기화), `src/realtime/firebase-room.ts`와 `firebase-room` 동적 청크, `src/auth/auth-service.ts`(교사 로그인·권한·관리자, 동적 청크), `room-panel.ts`·`join.ts`는 `onSnapshot` 구독. Supabase 코드·마이그레이션·의존성 제거.
 - 익명 기기 기록은 방 코드별 24시간 보관, 교사 방 기록은 기본 `sessionStorage` + 생성 시 체크한 경우에만 `localStorage` 24시간 보관.
 - Firebase 에뮬레이터 통합 테스트 `scripts/test-firebase-emulator.mjs` 151개 검증 통과: 규칙(공개·교사·권한 요청), 비로그인/미등록 거부, 관리자 승인·거절·삭제, 투표·중복·동시 제출, 호스트 토큰, 마감, 공개, 다음 사건, 종료, 만료 차단.
-- 운영 배포: `classroom-court-wbmaker2`에 Cloud Billing(Blaze)·Firestore(`asia-northeast3`)·Google 로그인·reCAPTCHA Enterprise App Check 사이트 키·Functions 8개·규칙·색인을 배포하고 컨테이너 정리 정책(7일)을 설정했다.
-- 남은 운영 확인: Firestore App Check 강제 전환(클라이언트 배포 후), 실제 교실 다중 기기 점검, Blaze 예산 알림 설정.
+- 운영 배포: `classroom-court-wbmaker2`에 Cloud Billing(Blaze)·Firestore(`asia-northeast3`)·Google 로그인·reCAPTCHA Enterprise App Check 사이트 키·Functions 8개·규칙·색인을 배포하고 컨테이너 정리 정책(7일)을 설정했다. Firestore App Check는 `ENFORCED`로 전환했다.
+- 남은 운영 확인: 실제 교실 다중 기기 점검, Blaze 예산 알림 설정, 실제 Google 계정 로그인 후 관리자 흐름 최종 확인.
 
 ---
 

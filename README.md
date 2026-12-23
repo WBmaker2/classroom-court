@@ -84,7 +84,7 @@ firebase emulators:exec --only firestore,functions,auth --project demo-classroom
 - 교사 토큰은 `sessionStorage` 또는 선택적 “이 기기에 방 관리 권한 저장(24시간)” 시 `localStorage`에만 둡니다. 서버에는 salt+SHA-256 해시만 저장합니다.
 - 학생 익명 기록은 방 코드별로 24시간만 `localStorage`에 두어 탭을 닫았다 열어도 같은 기기로 다시 투표하지 못하게 합니다. 선택지 값은 저장하지 않습니다.
 - 24시간이 지나면 공개 문서 접근과 모든 Callable이 차단되고, 예약 함수가 문서·표를 정리합니다.
-- 운영 프로젝트의 App Check는 웹 앱에 reCAPTCHA Enterprise 사이트 키가 등록되어 있고, Functions는 Callable에서 App Check를 강제합니다. Firestore도 클라이언트 배포 후 App Check 강제(`ENFORCED`)를 켭니다. 로컬 에뮬레이터에서는 App Check를 초기화하지 않습니다.
+- 운영 프로젝트의 App Check는 웹 앱에 reCAPTCHA Enterprise 사이트 키가 등록되어 있고, Functions는 Callable에서 App Check를 강제합니다. Firestore도 App Check를 강제(`ENFORCED`)합니다. 로컬 에뮬레이터에서는 App Check를 초기화하지 않습니다.
 
 ### 실제 Firebase 프로젝트에 연결하기
 
@@ -94,7 +94,7 @@ firebase emulators:exec --only firestore,functions,auth --project demo-classroom
 4. `npm --prefix functions install && npm --prefix functions run build` 후 `firebase deploy --only functions,firestore:rules,firestore:indexes`로 배포합니다. 처음 Functions 배포 뒤 `firebase functions:artifacts:setpolicy --location asia-northeast3 --days 7 --force`로 컨테이너 이미지 정리 정책을 설정합니다.
 5. `npm run build`로 정적 앱을 빌드해 배포합니다. GitHub Actions 배포 빌드는 저장소 변수(공개 Firebase 웹 설정·App Check 사이트 키·`VITE_ENABLE_QR=true`)를 환경 변수로 받아 Firebase 로그인·QR이 켜진 빌드를 만듭니다. 값이 없으면 로그인·QR이 꺼진 기본 빌드가 됩니다.
 
-- App Check는 Callable에 자동 적용되고, Functions 에뮬레이터에서만 해제됩니다. Firestore App Check는 먼저 모니터링 모드로 확인한 뒤 시행 모드로 전환하세요.
+- App Check는 Callable에 자동 적용되고, Functions 에뮬레이터에서만 해제됩니다. Firestore App Check는 먼저 모니터링 모드로 확인한 뒤 시행 모드로 전환하세요. 운영 프로젝트(`classroom-court-wbmaker2`)는 `firestore.googleapis.com` 서비스가 `ENFORCED`로 설정되어 있습니다.
 - Functions·Scheduler는 Blaze 요금제가 필요합니다. 예산 알림과 `maxInstances` 제한이 코드에 들어 있습니다.
 - 24시간 만료 정리(`cleanupExpiredRooms`)는 매시간 실행되며, `pg_cron` 같은 별도 DB 확장은 필요 없습니다.
 - Google 로그인 승인 도메인에는 `wbmaker2.github.io`, `localhost`, Firebase 기본 도메인이 포함되어 있습니다. 다른 도메인에서 운영하려면 Firebase Auth 승인 도메인에 추가하세요.

@@ -11,7 +11,7 @@
   - 코드는 MIT, 사건 카드와 문서 콘텐츠는 CC BY-NC-SA 4.0 라이선스로 정하고, 피드백 이슈 템플릿과 Firebase 설정 안내를 추가했습니다.
   - GitHub Pages(<https://wbmaker2.github.io/classroom-court/>)에 배포하고, 배포 URL에서 36개 사건 카드·주제별 수업 코스 6개·업데이트 내역 표시를 확인했습니다. GitHub Actions에서 함수 타입 검사·단위 테스트와 Firebase 에뮬레이터 통합 테스트도 통과했습니다.
 - 교사 Google 로그인·관리자 페이지·사용 권한 요청을 추가하고 실제 Firebase 환경에 연결했습니다.
-  - 실제 Firebase 프로젝트(`classroom-court-wbmaker2`)에 Blaze 요금제를 연결하고 Google 로그인, App Check(reCAPTCHA Enterprise), Firestore, Cloud Functions v2(Callable 7개 + 예약 정리 1개), 보안 규칙·색인을 배포했습니다.
+  - 실제 Firebase 프로젝트(`classroom-court-wbmaker2`)에 Blaze 요금제를 연결하고 Google 로그인, App Check(reCAPTCHA Enterprise, Firestore 강제 적용 포함), Firestore, Cloud Functions v2(Callable 7개 + 예약 정리 1개), 보안 규칙·색인을 배포했습니다.
   - 관리자 페이지(`#/admin`)에서 관리자(`ketarou85@gmail.com`)가 등록 교사를 직접 등록·삭제하고, 교사의 사용 권한 요청을 승인·거절할 수 있습니다.
   - 등록되지 않은 교사가 Google 로그인을 하면 “관리자에게 사용 권한을 요청하겠습니까?” 알림을 보여주고, 요청을 누르면 요청이 접수되며 `ketarou85@gmail.com` 앞으로 “교실 재판소 판정 토론 사용 승인 권한 승인 요청이 들어왔습니다.” 내용이 담긴 메일 작성 창이 열립니다. 요청 화면에서 Gmail 또는 메일 앱으로 다시 열 수 있습니다.
   - 등록된 교사만 홈·사건 카드·QR 방 기능을 사용할 수 있고, 학생 QR 참여 화면은 로그인 없이 유지됩니다. 방 생성·호스트 조작은 서버(Functions)에서도 교사·관리자만 허용합니다.

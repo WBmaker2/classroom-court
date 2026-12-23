@@ -171,7 +171,7 @@
 - **Firebase 실제 환경**
   - 프로젝트 `classroom-court-wbmaker2` 생성, Cloud Billing(Blaze) 연결, Firestore(`asia-northeast3`, Native) 생성.
   - 웹 앱 `Classroom Court Web` 등록, `firebase deploy --only auth`로 Google 로그인 활성화(OAuth 브랜드·클라이언트 자동 생성). 승인 도메인: `wbmaker2.github.io`, `localhost`, Firebase 기본 도메인.
-  - reCAPTCHA Enterprise 웹 키 생성 후 App Check `recaptchaEnterpriseConfig`에 사이트 키 등록. Functions Callable은 `enforceAppCheck` 활성. Firestore App Check 강제는 Pages 배포 후 전환.
+  - reCAPTCHA Enterprise 웹 키 생성 후 App Check `recaptchaEnterpriseConfig`에 사이트 키 등록. Functions Callable은 `enforceAppCheck` 활성, Firestore 서비스는 `ENFORCED`로 설정.
   - `firebase deploy --only functions,firestore:rules,firestore:indexes`로 Callable 7개(`court_requestAccess` 포함) + 예약 정리 1개, 규칙, 색인 배포. Artifact Registry 컨테이너 정리 정책 7일 설정.
 - **클라이언트·함수 코드**
   - `src/realtime/firebase-app.ts`, `src/auth/auth-service.ts`, `src/auth/loader.ts`, `src/ui/auth-views.ts`, `src/ui/admin-view.ts`, `src/domain/access.ts` 추가. `src/main.ts`·`src/app/router.ts`에 인증 게이트·관리자 경로·계정 메뉴 반영.
@@ -185,7 +185,8 @@
   - Firebase 에뮬레이터 통합 테스트 151개 검증 통과(Auth 에뮬레이터 포함): 비로그인·미등록 거부, 권한 요청·재요청·승인·거절·삭제, 방 생성·투표·공개·다음 사건·종료·만료.
   - ego-browser(에뮬레이터 빌드): 로그인 전 게이트, 신규 Google(에뮬레이터) 로그인 → 권한 요청 알림 문구·`요청` 버튼 → 요청 접수·Gmail 작성 탭 열림·메일 내용 확인, 관리자 로그인 → 요청 승인 → 교사 화면 자동 열림, 교사 삭제 → 즉시 차단, 직접 등록·삭제·거절, 계정 메뉴·로그아웃, QR 방 생성·학생 비로그인 참여·공개·종료, 320/390px 가로 넘침 없음.
   - 실운영 설정 로컬 빌드(localhost): Google 계정 선택 팝업이 실제 `accounts.google.com` 계정 선택 화면으로 열리고, App Check(reCAPTCHA Enterprise) 토큰이 발급되는 것을 확인했습니다. CSP 위반이 없도록 reCAPTCHA 연결 출처를 보완했습니다. 실제 계정 선택·로그인은 계정 비밀번호가 필요해 수동 확인으로 남깁니다.
-  - 실제 운영 프로젝트: `court_createRoom`을 App Check 토큰 없이 호출하면 HTTP 401로 차단됨을 확인.
+  - GitHub Actions 빌드는 저장소 변수의 공개 Firebase 웹 설정·App Check 사이트 키로 인증·QR 빌드를 만들어 GitHub Pages에 배포했고, 배포 URL에서 교사 로그인 게이트·Google 계정 선택 팝업·App Check 토큰 발급·CSP 위반 없음을 확인했습니다.
+  - 배포 후 Firestore App Check를 `ENFORCED`로 전환했습니다. Functions Callable은 `court_createRoom`을 App Check 토큰 없이 호출하면 HTTP 401로 차단됨을 확인했습니다.
 - **배포 후 남은 확인**
-  - 실배포 URL에서 실제 Google 계정 로그인과 App Check 토큰이 포함된 Firestore·Callable 요청을 관리자 계정으로 한 번 확인한 뒤 Firestore App Check를 `ENFORCED`로 전환한다.
-  - 실제 교실 다중 기기에서 QR 참여·공개·다음 사건·종료를 점검한다.
+  - 실배포 URL에서 실제 Google 계정(`ketarou85@gmail.com` 또는 등록 교사)으로 로그인해 Firestore 읽기·관리자 페이지·교사 승인 흐름을 한 번 확인해 주세요. (Google 계정 비밀번호·2단계 인증이 필요해 자동화하지 않았습니다.)
+  - 실제 교실 다중 기기에서 QR 참여·공개·다음 사건·종료를 점검하고, Cloud Billing 예산 알림을 설정하는 것을 권장합니다.
