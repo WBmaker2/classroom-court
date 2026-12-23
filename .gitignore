@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-*/
+dev-dist/
+.vite/
+coverage/
+test-results/
+playwright-report/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.local
+supabase/.temp/
