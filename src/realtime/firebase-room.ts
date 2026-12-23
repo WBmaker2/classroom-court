@@ -1,26 +1,11 @@
-import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
-  connectFirestoreEmulator,
   doc,
   getDoc,
-  getFirestore,
   onSnapshot,
-  type Firestore,
 } from 'firebase/firestore';
-import {
-  connectFunctionsEmulator,
-  getFunctions,
-  httpsCallable,
-  type Functions,
-} from 'firebase/functions';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
+import { httpsCallable } from 'firebase/functions';
 import type { Choice, Counts } from '../domain/types';
-import {
-  getAppCheckSiteKey,
-  getFirebaseConfig,
-  getFunctionsRegion,
-  isFirebaseEmulator,
-} from './config';
+import { getFirebaseBundle } from './firebase-app';
 import {
   RoomError,
   parseRoomError,
@@ -29,59 +14,8 @@ import {
   type RoomPhase,
 } from './room';
 
-type FirebaseBundle = {
-  app: FirebaseApp;
-  db: Firestore;
-  functions: Functions;
-};
-
-let bundle: FirebaseBundle | null = null;
-let appCheckReady = false;
-
-function getBundle(): FirebaseBundle {
-  if (bundle) return bundle;
-  const config = getFirebaseConfig();
-  if (!config) throw new RoomError('INVALID_INPUT', 'Firebase 설정이 없습니다.');
-
-  const app = getApps().length > 0 ? getApp() : initializeApp(config);
-  const db = getFirestore(app);
-  const functions = getFunctions(app, getFunctionsRegion());
-
-  const emulator = isFirebaseEmulator();
-  if (emulator) {
-    const firestoreHost = import.meta.env.VITE_FIREBASE_FIRESTORE_EMULATOR_HOST || '127.0.0.1';
-    const firestorePort = Number(import.meta.env.VITE_FIREBASE_FIRESTORE_EMULATOR_PORT || 8080);
-    const functionsHost = import.meta.env.VITE_FIREBASE_FUNCTIONS_EMULATOR_HOST || '127.0.0.1';
-    const functionsPort = Number(import.meta.env.VITE_FIREBASE_FUNCTIONS_EMULATOR_PORT || 5001);
-    const globals = globalThis as unknown as {
-      __CC_FIRESTORE_EMULATOR__?: boolean;
-      __CC_FUNCTIONS_EMULATOR__?: boolean;
-    };
-    if (!globals.__CC_FIRESTORE_EMULATOR__) {
-      connectFirestoreEmulator(db, firestoreHost, firestorePort);
-      globals.__CC_FIRESTORE_EMULATOR__ = true;
-    }
-    if (!globals.__CC_FUNCTIONS_EMULATOR__) {
-      connectFunctionsEmulator(functions, functionsHost, functionsPort);
-      globals.__CC_FUNCTIONS_EMULATOR__ = true;
-    }
-  } else if (!appCheckReady) {
-    const siteKey = getAppCheckSiteKey();
-    if (siteKey) {
-      try {
-        initializeAppCheck(app, {
-          provider: new ReCaptchaEnterpriseProvider(siteKey),
-          isTokenAutoRefreshEnabled: true,
-        });
-      } catch {
-        // App Check is initialized once per page; a hot reload may hit this branch.
-      }
-    }
-    appCheckReady = true;
-  }
-
-  bundle = { app, db, functions };
-  return bundle;
+function getBundle() {
+  return getFirebaseBundle();
 }
 
 function normalizeCounts(value: unknown): Counts {

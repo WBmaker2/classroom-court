@@ -281,6 +281,8 @@ export function createHostView(code: string): ViewInstance {
       parsed.code === 'ROOM_EXPIRED' ||
       parsed.code === 'ROOM_NOT_FOUND' ||
       parsed.code === 'HOST_AUTH_FAILED' ||
+      parsed.code === 'AUTH_REQUIRED' ||
+      parsed.code === 'TEACHER_NOT_ALLOWED' ||
       parsed.code === 'INVALID_INPUT' ||
       parsed.code === 'ROOM_ENDED'
     );

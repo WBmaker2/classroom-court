@@ -2,6 +2,7 @@ export type FirebaseWebConfig = {
   apiKey: string;
   projectId: string;
   appId: string;
+  authDomain: string;
 };
 
 export function getFirebaseConfig(): FirebaseWebConfig | null {
@@ -9,7 +10,8 @@ export function getFirebaseConfig(): FirebaseWebConfig | null {
   const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
   const appId = import.meta.env.VITE_FIREBASE_APP_ID;
   if (!apiKey || !projectId || !appId) return null;
-  return { apiKey, projectId, appId };
+  const authDomain = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || `${projectId}.firebaseapp.com`;
+  return { apiKey, projectId, appId, authDomain };
 }
 
 export function isFirebaseEmulator(): boolean {
@@ -26,6 +28,20 @@ export function getAppCheckSiteKey(): string | null {
 
 export function isQrEnabled(): boolean {
   return import.meta.env.VITE_ENABLE_QR === 'true' && getFirebaseConfig() !== null;
+}
+
+/**
+ * 교사 Google 로그인과 관리자 페이지는 Firebase 설정이 있는 운영 빌드에서만 켠다.
+ * 설정이 없는 기본 빌드(로컬 테스트·오프라인 정적 모드)는 기존처럼 로그인 없이 동작한다.
+ */
+export function isAuthRequired(): boolean {
+  return import.meta.env.VITE_ENABLE_QR === 'true' && getFirebaseConfig() !== null;
+}
+
+export function getFirebaseAuthDomain(): string {
+  const config = getFirebaseConfig();
+  if (!config) return '';
+  return import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || `${config.projectId}.firebaseapp.com`;
 }
 
 export const QR_DISABLED_COPY =

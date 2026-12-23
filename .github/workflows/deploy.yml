@@ -42,6 +42,13 @@ jobs:
       - name: Build for GitHub Pages
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_ENABLE_QR: ${{ vars.VITE_ENABLE_QR }}
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_FUNCTIONS_REGION: ${{ vars.VITE_FIREBASE_FUNCTIONS_REGION }}
+          VITE_FIREBASE_APP_CHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APP_CHECK_SITE_KEY }}
         run: npm run build
 
       - name: Check initial bundle budget
@@ -88,7 +95,7 @@ jobs:
         run: npm install --global firebase-tools@15.38.1
 
       - name: Run Firebase emulator integration test
-        run: firebase emulators:exec --only firestore,functions --project demo-classroom-court "node scripts/test-firebase-emulator.mjs"
+        run: firebase emulators:exec --only firestore,functions,auth --project demo-classroom-court "node scripts/test-firebase-emulator.mjs"
 
   deploy:
     environment:

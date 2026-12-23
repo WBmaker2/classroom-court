@@ -9,6 +9,7 @@ export type Route =
   | { name: 'case'; id: string; mode?: VoteMode }
   | { name: 'host'; room: string }
   | { name: 'join'; room: string }
+  | { name: 'admin' }
   | { name: 'notfound' };
 
 export type RouteGuard = () => boolean | Promise<boolean>;
@@ -47,6 +48,10 @@ export function parseHash(hash: string): Route {
 
   if (path === '/' || path === '/home') {
     return { name: 'home' };
+  }
+
+  if (path === '/admin') {
+    return { name: 'admin' };
   }
 
   const caseMatch = /^\/case\/(c\d{2})$/.exec(path);
@@ -158,6 +163,12 @@ function onClick(event: MouseEvent): void {
   if (!href) return;
   event.preventDefault();
   void navigate(href);
+}
+
+/** 현재 경로를 다시 렌더링한다(로그인·권한 상태 변경 시 사용). */
+export function refreshRoute(): void {
+  if (!handler) return;
+  handler(currentRoute, false);
 }
 
 export function initRouter(onRoute: RouteHandler): void {

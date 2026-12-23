@@ -1,21 +1,24 @@
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore, type DocumentReference } from 'firebase-admin/firestore';
-import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { randomBytes } from 'node:crypto';
 import {
+  ADMIN_EMAIL,
   REGION,
   ROOM_TTL_MS,
   countsFromStats,
   emptyStats,
   generateRoomCode,
   hashHostToken,
+  isAdminEmail,
   isValidCaseId,
   isValidChoice,
   isValidExpectedCount,
   isValidHostToken,
   isValidRoomCode,
   isValidVoterId,
+  normalizeEmail,
   verifyHostToken,
   voteDocId,
   type CaseStats,
@@ -37,6 +40,7 @@ type FirestoreErrorCode =
   | 'invalid-argument'
   | 'failed-precondition'
   | 'permission-denied'
+  | 'unauthenticated'
   | 'not-found'
   | 'resource-exhausted'
   | 'internal';
@@ -78,6 +82,34 @@ function dataOf(value: unknown): Record<string, unknown> {
 function requireCode(value: unknown): string {
   if (!isValidRoomCode(value)) fail('ROOM_NOT_FOUND', 'not-found');
   return value;
+}
+
+type SignedInCaller = { uid: string; email: string; name: string };
+
+function tokenEmail(token: Record<string, unknown> | undefined): string {
+  return token?.email_verified === true ? normalizeEmail(token.email) : '';
+}
+
+function requireSignedIn(request: CallableRequest): SignedInCaller {
+  const auth = request.auth;
+  if (!auth) fail('AUTH_REQUIRED', 'unauthenticated');
+  const token = auth.token as Record<string, unknown>;
+  const email = tokenEmail(token);
+  if (!email) fail('AUTH_REQUIRED', 'unauthenticated');
+  const name = typeof token.name === 'string' ? token.name.trim().slice(0, 80) : '';
+  return { uid: auth.uid, email, name };
+}
+
+/**
+ * 교사·관리자만 QR 방 생성과 호스트 조작을 할 수 있다.
+ * 학생 투표 제출(court_submitVote)은 로그인 없이 익명으로 허용한다.
+ */
+async function requireTeacher(request: CallableRequest): Promise<SignedInCaller> {
+  const caller = requireSignedIn(request);
+  if (isAdminEmail(caller.email)) return caller;
+  const teacher = await db.collection('teachers').doc(caller.email).get();
+  if (!teacher.exists) fail('TEACHER_NOT_ALLOWED', 'permission-denied');
+  return caller;
 }
 
 function isExpired(room: RoomDoc, nowMs = Date.now()): boolean {
@@ -125,10 +157,35 @@ async function cleanupExpiredRoom(code: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Callable: 미등록 교사 사용 권한 요청 접수
+// ---------------------------------------------------------------------------
+
+export const court_requestAccess = onCall(CALLABLE_OPTIONS, async (request) => {
+  const caller = requireSignedIn(request);
+  if (isAdminEmail(caller.email)) {
+    return { status: 'already_allowed' as const, adminEmail: ADMIN_EMAIL };
+  }
+  const teacher = await db.collection('teachers').doc(caller.email).get();
+  if (teacher.exists) {
+    return { status: 'already_allowed' as const, adminEmail: ADMIN_EMAIL };
+  }
+  await db.collection('accessRequests').doc(caller.uid).set({
+    uid: caller.uid,
+    email: caller.email,
+    displayName: caller.name,
+    status: 'pending',
+    requestedAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  return { status: 'pending' as const, adminEmail: ADMIN_EMAIL };
+});
+
+// ---------------------------------------------------------------------------
 // Callable: 방 생성
 // ---------------------------------------------------------------------------
 
 export const court_createRoom = onCall(CALLABLE_OPTIONS, async (request) => {
+  await requireTeacher(request);
   const data = dataOf(request.data);
   const caseId = data.caseId;
   const expectedCount = data.expectedCount;
@@ -244,6 +301,7 @@ export const court_submitVote = onCall(CALLABLE_OPTIONS, async (request) => {
 // ---------------------------------------------------------------------------
 
 export const court_close = onCall(CALLABLE_OPTIONS, async (request) => {
+  await requireTeacher(request);
   const data = dataOf(request.data);
   const code = requireCode(data.code);
   const hostToken = data.hostToken;
@@ -272,6 +330,7 @@ export const court_close = onCall(CALLABLE_OPTIONS, async (request) => {
 // ---------------------------------------------------------------------------
 
 export const court_reveal = onCall(CALLABLE_OPTIONS, async (request) => {
+  await requireTeacher(request);
   const data = dataOf(request.data);
   const code = requireCode(data.code);
   const hostToken = data.hostToken;
@@ -309,6 +368,7 @@ export const court_reveal = onCall(CALLABLE_OPTIONS, async (request) => {
 // ---------------------------------------------------------------------------
 
 export const court_startCase = onCall(CALLABLE_OPTIONS, async (request) => {
+  await requireTeacher(request);
   const data = dataOf(request.data);
   const code = requireCode(data.code);
   const caseId = data.caseId;
@@ -347,6 +407,7 @@ export const court_startCase = onCall(CALLABLE_OPTIONS, async (request) => {
 // ---------------------------------------------------------------------------
 
 export const court_endRoom = onCall(CALLABLE_OPTIONS, async (request) => {
+  await requireTeacher(request);
   const data = dataOf(request.data);
   const code = requireCode(data.code);
   const hostToken = data.hostToken;

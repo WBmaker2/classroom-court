@@ -10,6 +10,9 @@ const qrEnabled =
 const firebaseEmulator = process.env.VITE_FIREBASE_USE_EMULATORS === 'true';
 const functionsRegion = process.env.VITE_FIREBASE_FUNCTIONS_REGION || 'asia-northeast3';
 const projectId = process.env.VITE_FIREBASE_PROJECT_ID || 'demo-classroom-court';
+const authDomain = process.env.VITE_FIREBASE_AUTH_DOMAIN || `${projectId}.firebaseapp.com`;
+const authEmulatorHost = process.env.VITE_FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1';
+const authEmulatorPort = process.env.VITE_FIREBASE_AUTH_EMULATOR_PORT || '9099';
 
 function contentSecurityPolicy(): string {
   const connect = ["'self'"];
@@ -17,20 +20,43 @@ function contentSecurityPolicy(): string {
   const extra: string[] = [];
 
   if (qrEnabled) {
-    scriptSrc += ' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/';
-    extra.push("frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/");
+    scriptSrc +=
+      ' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://apis.google.com';
+    connect.push('https://www.google.com/recaptcha/', 'https://recaptcha.google.com/recaptcha/');
+    const frame = [
+      'https://www.google.com/recaptcha/',
+      'https://recaptcha.google.com/recaptcha/',
+      'https://accounts.google.com',
+      `https://${authDomain}`,
+      `https://${projectId}.firebaseapp.com`,
+      `https://${projectId}.web.app`,
+    ];
     if (firebaseEmulator) {
-      connect.push('http://127.0.0.1:8080', 'http://127.0.0.1:5001');
+      const authEmulatorOrigin = `http://${authEmulatorHost}:${authEmulatorPort}`;
+      connect.push(
+        'http://127.0.0.1:8080',
+        'http://127.0.0.1:5001',
+        authEmulatorOrigin,
+        'http://localhost:9099',
+      );
+      frame.push(authEmulatorOrigin, 'http://localhost:9099');
     } else {
       connect.push(
         `https://${functionsRegion}-${projectId}.cloudfunctions.net`,
         'https://firestore.googleapis.com',
+        'https://identitytoolkit.googleapis.com',
+        'https://securetoken.googleapis.com',
+        'https://www.googleapis.com',
         'https://firebaseinstallations.googleapis.com',
         'https://firebaseappcheck.googleapis.com',
         'https://content-firebaseappcheck.googleapis.com',
         'https://recaptchaenterprise.googleapis.com',
+        `https://${authDomain}`,
+        `https://${projectId}.firebaseapp.com`,
+        `https://${projectId}.web.app`,
       );
     }
+    extra.push(`frame-src ${[...new Set(frame)].join(' ')}`);
   }
 
   const directives = [
@@ -39,7 +65,7 @@ function contentSecurityPolicy(): string {
     "style-src 'self'",
     "img-src 'self' data:",
     "font-src 'self'",
-    `connect-src ${qrEnabled ? connect.join(' ') : "'none'"}`,
+    `connect-src ${qrEnabled ? [...new Set(connect)].join(' ') : "'none'"}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

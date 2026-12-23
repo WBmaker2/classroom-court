@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | 교사 파일럿·실제 학급 관찰 | 사람이 실제 수업에서 사용해야 함 | 테스트 체크리스트, 피드백 이슈 템플릿 |
 | 콘텐츠 교사 검토 서명 | 신규 12개 카드의 문맥·연령 적합성 검토는 사람 몫 | 자동 검증, 검토 상태 `pending` 메타데이터 |
-| Firebase Blaze 요금제·실제 프로젝트·App Check 키 등록·실제 기기 스테이징 | 계정·결제·도메인 설정 권한 필요 | 함수·규칙·에뮬레이터 테스트, 배포 명령, 환경 변수 예시 |
+| Firebase Blaze 요금제·실제 프로젝트·App Check 키 등록·실제 기기 스테이징 | 계정·결제·도메인 설정 권한 필요 | 함수·규칙·에뮬레이터 테스트, 배포 명령, 환경 변수 예시 (2026-12-24 후속: 실제 프로젝트 배포·교사 Google 로그인·관리자 페이지 완료, `classroom-court-teacher-access-plan.md`) |
 | QR 2차 투표 | 실시간 백엔드 계약을 1차 범위(익명 분포)로 유지 | 2차 투표는 손들기·릴레이·혼자 모드에서 제공 |
 | 교사 커뮤니티 카드 공유·다국어 UI 전체 번역 | 별도 검수·번역·운영 정책 필요 | 읽어주기(TTS), 로컬 수업 순서·코스로 대체 |
 
@@ -112,7 +112,7 @@
   - 익명 기기 ID: `classroom-court:v1:join-rooms`를 `localStorage`에 방 코드별로 두고 `expiresAt` 24시간으로 정리해 탭을 닫았다 열어도 같은 `voterId`를 쓴다. 선택 값은 저장하지 않는다.
   - 제거: `src/realtime/supabase-room.ts`, `supabase/`, `@supabase/supabase-js`.
   - CSP(QR 빌드): Firebase Functions·Firestore·App Check·reCAPTCHA에 필요한 출처만 추가. 기본 빌드는 `connect-src 'none'` 유지.
-- 에뮬레이터 통합 테스트 `scripts/test-firebase-emulator.mjs`: Functions+Firestore 에뮬레이터에서 함수 계약·권한·규칙·재시도·만료 차단 확인(96개 검증). 만료 문서 삭제 스케줄 함수는 Blaze·Cloud Scheduler 배포 영역입니다.
+- 에뮬레이터 통합 테스트 `scripts/test-firebase-emulator.mjs`: Functions+Firestore(+Auth) 에뮬레이터에서 함수 계약·권한·규칙·재시도·만료 차단 확인(교사 인증 확장 후 151개 검증). 만료 문서 삭제 스케줄 함수는 Blaze·Cloud Scheduler 배포 영역입니다.
 
 ### 3.8 품질·운영
 
@@ -134,4 +134,6 @@
 - [x] 홈 업데이트 내역에 2026-12-24 변경 사항 표시
 - [x] 배포 후: 커밋·푸시 후 GitHub Pages 배포 성공 및 배포 URL에서 핵심 흐름 확인 (2026-12-24, 실행 [51452225691](https://github.com/WBmaker2/classroom-court/actions/runs/51452225691), <https://wbmaker2.github.io/classroom-court/>에서 36개 카드·수업 코스 6개·업데이트 내역 12개 항목·사건 36 카드 표시 확인)
 
-> 2026-12-24 검증 기록: `npm run check`(36개 카드 검증, 타입 검사, 단위 테스트 77개, 빌드, 번들 예산 68.4KB/200KB) 통과. Functions 타입 검사·단위 테스트 5개·빌드 통과. Firebase 에뮬레이터 통합 테스트 96개 통과. 기본 빌드 `connect-src 'none'`, Firebase 청크 미포함, 선캐시 17개. Firebase 빌드 CSP에 Firestore·Functions·App Check 출처 포함. ego-browser로 홈·수업 코스·플레이리스트·사건 카드·2차 투표/비교·진행 템플릿·활동지·발표 모드·읽어주기·QR 방 생성/참여/공개/다음 사건/종료를 확인했습니다(에뮬레이터 포함). 실제 Firebase 프로젝트·App Check 키·Blaze 배포와 교사 파일럿·콘텐츠 검토는 위 1.2의 외부·수동 항목입니다.
+> 2026-12-24 검증 기록: `npm run check`(36개 카드 검증, 타입 검사, 단위 테스트 77개, 빌드, 번들 예산 68.4KB/200KB) 통과. Functions 타입 검사·단위 테스트 5개·빌드 통과. Firebase 에뮬레이터 통합 테스트 96개 통과. 기본 빌드 `connect-src 'none'`, Firebase 청크 미포함, 선캐시 17개. Firebase 빌드 CSP에 Firestore·Functions·App Check 출처 포함. ego-browser로 홈·수업 코스·플레이리스트·사건 카드·2차 투표/비교·진행 템플릿·활동지·발표 모드·읽어주기·QR 방 생성/참여/공개/다음 사건/종료를 확인했습니다(에뮬레이터 포함).
+>
+> 2026-12-24 후속: 교사 Google 로그인·관리자 페이지·사용 권한 요청을 추가하고 실제 Firebase 프로젝트(`classroom-court-wbmaker2`, Blaze·App Check·Functions·규칙)와 GitHub Pages에 배포했습니다. 이후 단위 테스트 82개, Functions 단위 테스트 6개, 에뮬레이터 통합 테스트 151개 검증으로 늘었습니다. 상세는 [`classroom-court-teacher-access-plan.md`](classroom-court-teacher-access-plan.md)에 있습니다. 교사 파일럿·콘텐츠 교사 검토는 여전히 수동 항목입니다.

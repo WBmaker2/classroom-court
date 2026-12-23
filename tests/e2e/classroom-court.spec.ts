@@ -45,7 +45,7 @@ test.describe('교실 재판소 Phase 1', () => {
     const updatesDialog = page.getByRole('dialog', { name: '업데이트 내역' });
     await expect(updatesDialog).toBeVisible();
     await expect(updatesDialog.getByText('2026년 12월 23일')).toBeVisible();
-    await expect(updatesDialog.locator('.timeline__entries li')).toHaveCount(12);
+    await expect(updatesDialog.locator('.timeline__entries li')).toHaveCount(13);
     await page.keyboard.press('Escape');
     await expect(updatesDialog).toHaveCount(0);
     await expect(page.getByRole('button', { name: '업데이트 내역' })).toBeFocused();
@@ -480,6 +480,14 @@ test.describe('교실 재판소 Phase 1', () => {
     await page.keyboard.press('r');
     await expect(page.locator('.dist-count')).toHaveText(['1명', '1명', '0명']);
     await context.setOffline(false);
+  });
+
+  test('관리자 페이지: 로그인 설정이 없는 기본 빌드에서는 사용 불가 안내를 보여준다', async ({ page }) => {
+    await page.goto('/#/admin');
+    await expect(page.locator('.auth-card__title')).toHaveText('이 빌드에서는 관리자 페이지를 사용할 수 없어요.');
+    await page.getByRole('link', { name: '홈으로 가기' }).click();
+    await expect(page).toHaveURL(/#\/home$/);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('생각이 갈리는 순간');
   });
 
   test('QR 기능이 꺼진 빌드에서는 참여 주소가 안내 화면을 보여준다', async ({ page }) => {

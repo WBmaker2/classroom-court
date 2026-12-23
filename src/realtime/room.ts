@@ -44,6 +44,8 @@ export type RoomErrorCode =
   | 'CASE_MISMATCH'
   | 'CASE_ALREADY_USED'
   | 'HOST_AUTH_FAILED'
+  | 'AUTH_REQUIRED'
+  | 'TEACHER_NOT_ALLOWED'
   | 'NO_VOTES'
   | 'INVALID_STATE'
   | 'ROOM_CODE_EXHAUSTED'
@@ -60,6 +62,8 @@ export const TERMINAL_ROOM_ERRORS: readonly RoomErrorCode[] = [
   'CASE_MISMATCH',
   'CASE_ALREADY_USED',
   'HOST_AUTH_FAILED',
+  'AUTH_REQUIRED',
+  'TEACHER_NOT_ALLOWED',
   'NO_VOTES',
   'INVALID_STATE',
   'ROOM_CODE_EXHAUSTED',
@@ -85,6 +89,8 @@ const ERROR_TOKENS: RoomErrorCode[] = [
   'CASE_MISMATCH',
   'CASE_ALREADY_USED',
   'HOST_AUTH_FAILED',
+  'AUTH_REQUIRED',
+  'TEACHER_NOT_ALLOWED',
   'NO_VOTES',
   'INVALID_STATE',
   'ROOM_CODE_EXHAUSTED',
@@ -143,6 +149,10 @@ export function roomErrorMessage(error: unknown): string {
       return '이미 이 방에서 진행한 사건이에요. 다른 사건을 고르거나 새 방을 만들어 주세요.';
     case 'HOST_AUTH_FAILED':
       return '교사용 방 정보가 맞지 않아요. 방을 다시 만들거나 손들기 모드로 진행해 주세요.';
+    case 'AUTH_REQUIRED':
+      return '교사 Google 로그인이 필요해요. 다시 로그인해 주세요.';
+    case 'TEACHER_NOT_ALLOWED':
+      return '사용 권한이 없는 계정이에요. 관리자에게 사용 권한을 요청해 주세요.';
     case 'NO_VOTES':
       return '아직 제출된 표가 없어요. 한 명 이상 투표하면 결과를 공개할 수 있어요.';
     case 'INVALID_STATE':

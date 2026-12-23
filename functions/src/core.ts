@@ -6,12 +6,21 @@ export type CaseStats = { a: number; b: number; abstain: number; joined: number 
 export type Counts = { a: number; b: number; abstain: number };
 
 export const REGION = 'asia-northeast3';
+export const ADMIN_EMAIL = 'ketarou85@gmail.com';
 export const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 export const ROOM_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/;
 export const CASE_ID_PATTERN = /^c(0[1-9]|[12][0-9]|3[0-6])$/;
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const VALID_CHOICES: readonly Choice[] = ['a', 'b', 'abstain'];
+
+export function normalizeEmail(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+export function isAdminEmail(value: unknown): boolean {
+  return normalizeEmail(value) === ADMIN_EMAIL;
+}
 
 export function isValidCaseId(value: unknown): value is string {
   return typeof value === 'string' && CASE_ID_PATTERN.test(value);

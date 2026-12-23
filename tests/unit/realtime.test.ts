@@ -12,6 +12,7 @@ describe('방 오류 매핑', () => {
   it('서버 오류 토큰을 RoomError로 바꾼다', () => {
     expect(parseRoomError({ message: 'ROOM_EXPIRED' }).code).toBe('ROOM_EXPIRED');
     expect(parseRoomError('HOST_AUTH_FAILED: invalid token').code).toBe('HOST_AUTH_FAILED');
+    expect(parseRoomError('TEACHER_NOT_ALLOWED: permission-denied').code).toBe('TEACHER_NOT_ALLOWED');
     expect(parseRoomError(new RoomError('CASE_ALREADY_USED')).code).toBe('CASE_ALREADY_USED');
   });
 
@@ -25,6 +26,8 @@ describe('방 오류 매핑', () => {
   it('확정 오류와 재시도 가능한 오류를 구분한다', () => {
     expect(isTerminalRoomError(new RoomError('ROOM_EXPIRED'))).toBe(true);
     expect(isTerminalRoomError(new RoomError('CASE_ALREADY_USED'))).toBe(true);
+    expect(isTerminalRoomError(new RoomError('AUTH_REQUIRED'))).toBe(true);
+    expect(isTerminalRoomError(new RoomError('TEACHER_NOT_ALLOWED'))).toBe(true);
     expect(isTerminalRoomError(new RoomError('NETWORK'))).toBe(false);
     expect(isTerminalRoomError(new RoomError('UNKNOWN'))).toBe(false);
   });
@@ -32,6 +35,8 @@ describe('방 오류 매핑', () => {
   it('사용자 문구를 한국어로 제공한다', () => {
     expect(roomErrorMessage('ROOM_EXPIRED')).toContain('만료');
     expect(roomErrorMessage('CASE_ALREADY_USED')).toContain('이미 이 방에서');
+    expect(roomErrorMessage('AUTH_REQUIRED')).toContain('로그인');
+    expect(roomErrorMessage('TEACHER_NOT_ALLOWED')).toContain('사용 권한');
     expect(roomErrorMessage('NETWORK')).toContain('인터넷 연결');
   });
 });
