@@ -9,6 +9,7 @@
   - QR 실시간 투표 백엔드를 Supabase 초안에서 Firebase(Firestore, Cloud Functions v2, App Check, Cloud Scheduler)로 전환하고 Supabase 코드·마이그레이션을 제거했습니다. 기본 빌드에서는 QR 관련 화면과 네트워크 연결을 끄고 Firebase 코드를 번들·선캐시에서 제외합니다.
   - Firebase 에뮬레이터 통합 테스트(96개 검증), 함수 단위 테스트, 확장된 사건 카드·도메인 단위 테스트를 추가했습니다.
   - 코드는 MIT, 사건 카드와 문서 콘텐츠는 CC BY-NC-SA 4.0 라이선스로 정하고, 피드백 이슈 템플릿과 Firebase 설정 안내를 추가했습니다.
+  - GitHub Pages(<https://wbmaker2.github.io/classroom-court/>)에 배포하고, 배포 URL에서 36개 사건 카드·주제별 수업 코스 6개·업데이트 내역 표시를 확인했습니다. GitHub Actions에서 함수 타입 검사·단위 테스트와 Firebase 에뮬레이터 통합 테스트도 통과했습니다.
 
 ## 2026-12-23
 

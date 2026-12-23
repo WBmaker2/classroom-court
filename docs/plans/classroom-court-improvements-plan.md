@@ -132,6 +132,6 @@
 - [x] Firebase 빌드: CSP에 필요한 Firebase 출처만 포함, 빌드 성공
 - [x] 발표 모드·플레이리스트·2차 투표·진행 템플릿 타이머·말틀·활동지·읽어주기·이탈 경고 동작 확인
 - [x] 홈 업데이트 내역에 2026-12-24 변경 사항 표시
-- [ ] 배포 후: 커밋·푸시 후 GitHub Pages 배포 성공 및 배포 URL에서 핵심 흐름 확인
+- [x] 배포 후: 커밋·푸시 후 GitHub Pages 배포 성공 및 배포 URL에서 핵심 흐름 확인 (2026-12-24, 실행 [51452225691](https://github.com/WBmaker2/classroom-court/actions/runs/51452225691), <https://wbmaker2.github.io/classroom-court/>에서 36개 카드·수업 코스 6개·업데이트 내역 12개 항목·사건 36 카드 표시 확인)
 
 > 2026-12-24 검증 기록: `npm run check`(36개 카드 검증, 타입 검사, 단위 테스트 77개, 빌드, 번들 예산 68.4KB/200KB) 통과. Functions 타입 검사·단위 테스트 5개·빌드 통과. Firebase 에뮬레이터 통합 테스트 96개 통과. 기본 빌드 `connect-src 'none'`, Firebase 청크 미포함, 선캐시 17개. Firebase 빌드 CSP에 Firestore·Functions·App Check 출처 포함. ego-browser로 홈·수업 코스·플레이리스트·사건 카드·2차 투표/비교·진행 템플릿·활동지·발표 모드·읽어주기·QR 방 생성/참여/공개/다음 사건/종료를 확인했습니다(에뮬레이터 포함). 실제 Firebase 프로젝트·App Check 키·Blaze 배포와 교사 파일럿·콘텐츠 검토는 위 1.2의 외부·수동 항목입니다.
