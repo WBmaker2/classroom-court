@@ -11,7 +11,7 @@ export function createNotFoundView(): ViewInstance {
     h('h1', { class: 'message-view__title', tabindex: '-1', text: '사건을 찾을 수 없어요.' }),
     h('p', {
       class: 'message-view__text',
-      text: '주소가 바뀌었거나 없는 사건이에요. 홈에서 24개 사건을 다시 골라 주세요.',
+      text: '주소가 바뀌었거나 없는 사건이에요. 홈에서 36개 사건을 다시 골라 주세요.',
     }),
     h(
       'a',

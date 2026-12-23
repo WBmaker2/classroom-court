@@ -28,15 +28,15 @@ test.describe('교실 재판소 Phase 1', () => {
     await page.reload();
     await expect(page.locator('#today-title')).toHaveText(todayTitle);
 
-    await expect(page.locator('.case-row')).toHaveCount(24);
+    await expect(page.locator('.case-row')).toHaveCount(36);
 
-    await page.getByRole('button', { name: /^디지털·AI 5$/ }).click();
-    await expect(page.getByRole('button', { name: /^디지털·AI 5$/ })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.case-row')).toHaveCount(5);
-    await expect(page.getByRole('button', { name: /^전체 24$/ })).toHaveAttribute('aria-pressed', 'false');
+    await page.getByRole('button', { name: /^디지털·AI 8$/ }).click();
+    await expect(page.getByRole('button', { name: /^디지털·AI 8$/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.case-row')).toHaveCount(8);
+    await expect(page.getByRole('button', { name: /^전체 36$/ })).toHaveAttribute('aria-pressed', 'false');
 
-    await page.getByRole('button', { name: /^전체 24$/ }).click();
-    await expect(page.locator('.case-row')).toHaveCount(24);
+    await page.getByRole('button', { name: /^전체 36$/ }).click();
+    await expect(page.locator('.case-row')).toHaveCount(36);
 
     await page.getByRole('button', { name: '랜덤 사건' }).click();
     await expect(page).toHaveURL(/#\/case\/c\d{2}$/);
@@ -45,7 +45,7 @@ test.describe('교실 재판소 Phase 1', () => {
     const updatesDialog = page.getByRole('dialog', { name: '업데이트 내역' });
     await expect(updatesDialog).toBeVisible();
     await expect(updatesDialog.getByText('2026년 12월 23일')).toBeVisible();
-    await expect(updatesDialog.locator('.timeline__entries li')).toHaveCount(7);
+    await expect(updatesDialog.locator('.timeline__entries li')).toHaveCount(12);
     await page.keyboard.press('Escape');
     await expect(updatesDialog).toHaveCount(0);
     await expect(page.getByRole('button', { name: '업데이트 내역' })).toBeFocused();
@@ -297,12 +297,115 @@ test.describe('교실 재판소 Phase 1', () => {
     await expect(page.locator('.case-row[href="#/case/c01"]')).toContainText('봤음');
   });
 
+  test('발표 모드: P로 켜고 Esc로 끄며 앱 바를 숨긴다', async ({ page }) => {
+    await page.goto('/');
+    await page.keyboard.press('p');
+    await expect(page.locator('html')).toHaveAttribute('data-presenting', 'true');
+    await expect(page.locator('.app-bar')).toBeHidden();
+    await expect(page.locator('#presentation-exit')).toBeVisible();
+    await expect(page.locator('#presentation-exit')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('html')).not.toHaveAttribute('data-presenting', 'true');
+    await expect(page.locator('#presentation-exit')).toBeHidden();
+    await expect(page.locator('.app-bar')).toBeVisible();
+  });
+
+  test('수업 코스와 내 수업 순서: 담은 순서대로 다음 사건이 이동한다', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('.series-card')).toHaveCount(6);
+    const firstSeries = page.locator('.series-card').first();
+    await expect(firstSeries).toContainText('디지털 예절 4종');
+    await firstSeries.getByRole('button', { name: '이 코스로 수업 시작' }).click();
+    await expect(page).toHaveURL(/#\/case\/c01$/);
+    await expect(page.locator('.case-topline__playlist')).toContainText('수업 순서 1/4');
+
+    await page.goto('/#/home');
+    await page.getByRole('button', { name: '순서 편집' }).click();
+    const dialog = page.getByRole('dialog', { name: '내 수업 순서' });
+    await expect(dialog).toBeVisible();
+    while ((await dialog.locator('.playlist-current__item').count()) > 0) {
+      await dialog.getByRole('button', { name: /빼기$/ }).first().click();
+    }
+    await dialog.getByRole('button', { name: '친구 얼굴 합성 이모티콘 수업 순서에 담기' }).click();
+    await dialog.getByRole('button', { name: '게임 아이템에 용돈 모두 쓰기 수업 순서에 담기' }).click();
+    await expect(dialog.locator('.playlist-current__item')).toHaveCount(2);
+    await dialog.getByRole('button', { name: '순서 저장하고 닫기' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await expect(page.locator('.playlist-preview a')).toHaveText([
+      '친구 얼굴 합성 이모티콘',
+      '게임 아이템에 용돈 모두 쓰기',
+    ]);
+    await page.getByRole('button', { name: '수업 시작' }).click();
+    await expect(page).toHaveURL(/#\/case\/c01$/);
+    await waitForTimerAndSkip(page);
+    await page.keyboard.press('1');
+    await page.keyboard.press('r');
+    await expect(page.locator('#result-title')).toBeVisible();
+    await expect(page.locator('.result-actions > .btn--primary')).toHaveAttribute('title', /게임 아이템에 용돈 모두 쓰기/);
+    await page.getByRole('button', { name: '다음 사건' }).click();
+    await expect(page).toHaveURL(/#\/case\/c03$/);
+  });
+
+  test('2차 투표·비교·말틀·진행 템플릿·활동지', async ({ page }) => {
+    await page.goto('/#/case/c01');
+    await waitForTimerAndSkip(page);
+    for (const key of ['1', '1', '2']) await page.keyboard.press(key);
+    await page.keyboard.press('r');
+    await expect(page.locator('#result-title')).toBeVisible();
+    await expect(page.locator('.talk-frames')).toBeVisible();
+    await expect(page.locator('.reflection-list li')).toHaveCount(3);
+    await expect(page.locator('.flow-timer')).toBeVisible();
+    await expect(page.locator('.result-sheet')).toContainText('2차 투표');
+
+    // 진행 템플릿 타이머: 단계 이동과 프리셋 변경
+    const flow = page.locator('.flow-timer');
+    await flow.locator('.flow-timer__primary').click();
+    await expect(flow.locator('.flow-timer__status')).toHaveText('진행 중');
+    await flow.getByRole('button', { name: '다음 단계' }).first().click();
+    await expect(flow.locator('.flow-step-label')).toContainText('단계 2/3');
+    await flow.locator('.flow-preset__select').selectOption('debate');
+    await expect(flow.locator('.flow-step')).toHaveCount(5);
+    await expect(flow.locator('.flow-step--current')).toContainText('찬성 입론');
+
+    // 활동지 인쇄는 인쇄 전용 DOM을 만들고 window.print를 호출한다.
+    await page.evaluate(() => {
+      (window as unknown as { __printed: number }).__printed = 0;
+      window.print = () => {
+        (window as unknown as { __printed: number }).__printed += 1;
+      };
+    });
+    await page.getByRole('button', { name: '활동지 인쇄' }).click();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __printed: number }).__printed))
+      .toBe(1);
+    const worksheet = await page.evaluate(() => ({
+      title: document.querySelector('.worksheet__title')?.textContent,
+      reflection: document.querySelectorAll('.worksheet__reflection li').length,
+      boxes: document.querySelectorAll('.worksheet-box').length,
+    }));
+    expect(worksheet).toEqual({ title: '친구 얼굴 합성 이모티콘', reflection: 3, boxes: 6 });
+
+    // 2차 투표: 같은 모드로 다시 집계하고 1차와 비교한다.
+    await page.getByRole('button', { name: '논거 읽고 다시 투표' }).click();
+    await expect(page.locator('.round-badge')).toContainText('2차 투표');
+    await waitForTimerAndSkip(page);
+    for (const key of ['1', '2', '2']) await page.keyboard.press(key);
+    await page.keyboard.press('r');
+    await expect(page.locator('.round-compare__title')).toHaveText('1차와 2차 분포');
+    await expect(page.locator('.round-compare__delta')).toContainText('A 장난 -1명');
+    await expect(page.locator('.round-compare__delta')).toContainText('B 괴롭힘 +1명');
+    await expect(page.locator('.round-card').first()).toContainText('참여 3명');
+    await expect(page.getByRole('button', { name: '논거 읽고 다시 투표' })).toHaveCount(0);
+    await expect(page.locator('.result-header')).toContainText('2차 투표');
+  });
+
   test('도움말 ? 단축키와 포커스 복원', async ({ page }) => {
     await page.goto('/');
     await page.keyboard.press('Shift+?');
     const help = page.getByRole('dialog', { name: '사용 안내와 단축키' });
     await expect(help).toBeVisible();
-    await expect(help.locator('.shortcut-table tbody tr')).toHaveCount(8);
+    await expect(help.locator('.shortcut-table tbody tr')).toHaveCount(9);
     await expect(help.getByRole('columnheader', { name: '키' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(help).toHaveCount(0);

@@ -1,0 +1,17 @@
+교실 재판소 콘텐츠 라이선스
+================================
+
+`src/data/cases.json`의 사건 카드(상황·질문·선택지·논거·토론 질문·교사용 메모),
+`docs/`의 설계·계획 문서, 앱 화면에 작성된 교수학습 문구는
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+(CC BY-NC-SA 4.0) 조건으로 제공됩니다.
+
+- 출처 표시(BY): 교실 재판소(WBmaker2, https://github.com/WBmaker2/classroom-court)를 밝혀 주세요.
+- 비영리(NC): 영리 목적으로 사용하지 마세요.
+- 동일 조건 변경 허용(SA): 변경한 콘텐츠는 같은 라이선스로 공유해 주세요.
+
+라이선스 전문: https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode.ko
+요약: https://creativecommons.org/licenses/by-nc-sa/4.0/deed.ko
+
+코드(소프트웨어)는 루트의 `LICENSE`(MIT)를 따릅니다.
+사건 카드는 모두 가상의 인물과 상황이며, 실제 학생·학교·사건을 소재로 하지 않습니다.

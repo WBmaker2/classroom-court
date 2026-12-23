@@ -6,12 +6,20 @@ import { AGE_LABELS, CASES, CATEGORY_LABELS, getCase, getCaseNumber } from '../d
 import { neighborCase, pickRandomCase } from '../domain/cases';
 import { RELAY_COPY, RESULT_HIDE_COPY } from '../domain/copy';
 import { canRevealRelay, castRelayVote, nextRelayVoter, startRelay, stopRelay } from '../domain/relay';
+import { tally } from '../domain/tally';
 import { ZERO_COUNTS, type Choice, type Counts, type CourtCase, type RelayState, type TallyResult, type VoteMode } from '../domain/types';
 import { isQrEnabled } from '../realtime/config';
 import { roomErrorMessage } from '../realtime/room';
 import { findHostRoomForCase } from '../realtime/session';
 import { createArgumentsSection, type ArgumentsSection } from './arguments';
+import { createFlowTimer, type FlowTimerHandle } from './flow-timer';
 import { iconEl } from './icons';
+import {
+  buildCurriculumRow,
+  buildLessonMetaDetails,
+  buildReflectionSection,
+  buildTalkFramesSection,
+} from './lesson-extras';
 import { createQrRoomForCase } from './qr-open';
 import {
   buildDistributionSection,
@@ -30,7 +38,9 @@ import {
   type DiscussionTimerHandle,
   type ThinkTimerHandle,
 } from './timers';
+import { createReadAloudButton, type ReadAloudHandle } from './tts';
 import type { ViewInstance } from './types';
+import { printWorksheet } from './worksheet';
 
 const CHOICES: readonly Choice[] = ['a', 'b', 'abstain'];
 const HANDS_MIN = 1;
@@ -142,6 +152,10 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
   let resultTally: TallyResult | null = null;
   let resultSummary = '';
   let resultHidden = false;
+  let round: 1 | 2 = 1;
+  let firstRoundMode: 'hands' | 'relay' | 'solo' | null = null;
+  let baselineCounts: Counts | null = null;
+  let baselineSoloChoice: Choice | null = null;
   let resultHideButton: HTMLButtonElement | null = null;
   let revealBlockEl: HTMLElement | null = null;
   let placeholderEl: HTMLElement | null = null;
@@ -149,10 +163,13 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
   let activeThink: ThinkTimerHandle | null = null;
   let argsSection: ArgumentsSection | null = null;
   let discussionTimer: DiscussionTimerHandle | null = null;
+  let flowTimer: FlowTimerHandle | null = null;
+  let readAloud: ReadAloudHandle | null = null;
   let keyChoiceHandler: ((choice: Choice) => void) | null = null;
   let keyRevealHandler: (() => void) | null = null;
 
   let qrExpected = 30;
+  let qrPersistHost = false;
   let qrBusy = false;
   let qrError: string | null = null;
 
@@ -166,11 +183,19 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
     keyRevealHandler = null;
   }
 
+  function disposeReadAloud(): void {
+    readAloud?.destroy();
+    readAloud = null;
+  }
+
   function disposeResultParts(): void {
     argsSection?.destroy();
     argsSection = null;
     discussionTimer?.destroy();
     discussionTimer = null;
+    flowTimer?.destroy();
+    flowTimer = null;
+    disposeReadAloud();
     resultHideButton = null;
     revealBlockEl = null;
     placeholderEl = null;
@@ -181,8 +206,25 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
     target?.focus({ preventScroll: true });
   }
 
+  function playlistIds(): string[] {
+    return store.getPlaylist().filter((id) => Boolean(getCase(id)));
+  }
+
+  function nextCaseForResult(): CourtCase {
+    const ids = playlistIds();
+    const index = ids.indexOf(caseData.id);
+    const nextId = index >= 0 ? ids[index + 1] : undefined;
+    if (nextId) {
+      const found = getCase(nextId);
+      if (found) return found;
+    }
+    return neighborCase(CASES, caseData.id, 1);
+  }
+
   function buildTopline(): HTMLElement {
     const index = CASES.findIndex((item) => item.id === caseData.id);
+    const playlist = playlistIds();
+    const playlistIndex = playlist.indexOf(caseData.id);
     return h(
       'div',
       { class: 'case-topline' },
@@ -193,6 +235,9 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
         '사건 ',
         h('strong', { text: String(index + 1).padStart(2, '0') }),
         ` / ${CASES.length}`,
+        playlistIndex >= 0
+          ? h('span', { class: 'case-topline__playlist', text: ` · 수업 순서 ${playlistIndex + 1}/${playlist.length}` })
+          : null,
       ),
       h(
         'div',
@@ -306,6 +351,10 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
     disposeResultParts();
     document.title = `${caseData.title} · 교실 재판소`;
     actionZoneRef = h('div', { class: 'action-zone' });
+    readAloud = createReadAloudButton(
+      () => `${caseData.title}. ${caseData.situation} 질문. ${caseData.question}`,
+    );
+    const readButton = readAloud.button;
 
     const sheet = h(
       'article',
@@ -317,7 +366,12 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
         h(
           'section',
           { class: 'situation-block', 'aria-labelledby': 'situation-label' },
-          h('p', { class: 'kicker', id: 'situation-label', text: '사건 내용' }),
+          h(
+            'div',
+            { class: 'situation-label-row' },
+            h('p', { class: 'kicker', id: 'situation-label', text: '사건 내용' }),
+            readButton,
+          ),
           h('p', { class: 'situation-text', text: caseData.situation }),
           h(
             'section',
@@ -325,8 +379,13 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
             h('span', { class: 'question-mark', 'aria-hidden': 'true', text: 'Q' }),
             h('h2', { class: 'question-text', id: 'question-text', text: caseData.question }),
           ),
+          buildCurriculumRow(caseData.id),
         ),
+        round === 2
+          ? h('div', { class: 'round-badge', role: 'status' }, '2차 투표 · 양쪽 논거를 읽은 뒤의 생각을 다시 골라요')
+          : null,
         actionZoneRef,
+        buildLessonMetaDetails(caseData.id),
         caseData.teacherNote
           ? h(
               'details',
@@ -358,6 +417,14 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
   }
 
   function buildModeBar(): HTMLElement {
+    if (round === 2) {
+      return h(
+        'div',
+        { class: 'mode-bar' },
+        h('span', { class: 'mode-bar__label', text: '2차 투표' }),
+        h('span', { class: 'round-mode-chip', text: `${modeLabel(mode)} 방식 그대로 다시 투표해요` }),
+      );
+    }
     const modes: VoteMode[] = ['hands', 'relay', 'solo'];
     if (qrAvailable) modes.push('qr');
     const tabs = h('div', { class: 'mode-tabs' });
@@ -952,7 +1019,7 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
       button.replaceChildren(iconEl('qr', 20), '방 만드는 중…');
       announce('QR 방을 만드는 중이에요.');
       try {
-        const { code } = await createQrRoomForCase(caseData.id, qrExpected);
+        const { code } = await createQrRoomForCase(caseData.id, qrExpected, qrPersistHost);
         qrBusy = false;
         if (destroyed) return;
         mode = 'qr';
@@ -1026,6 +1093,26 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
           id: rangeHintId,
           text: '참여 인원 표시 N / M에 쓰여요. 실제 제출이 이 인원을 넘어도 그대로 받아요.',
         }),
+        h(
+          'label',
+          { class: 'check-row qr-persist' },
+          h('input', {
+            type: 'checkbox',
+            checked: qrPersistHost,
+            onChange: (event: Event) => {
+              qrPersistHost = (event.currentTarget as HTMLInputElement).checked;
+            },
+          }),
+          h(
+            'span',
+            null,
+            h('strong', { text: '이 기기에 방 관리 권한 저장(24시간)' }),
+            h('span', {
+              class: 'check-row__hint',
+              text: '끄면 탭을 닫을 때 관리 권한이 사라져요. 공용 기기에서는 끄세요.',
+            }),
+          ),
+        ),
       ),
       errorBox,
       h(
@@ -1054,6 +1141,11 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
   // ---------- Result phase ----------
 
   function enterGroupResult(nextMode: 'hands' | 'relay', counts: Counts): void {
+    if (round === 1) {
+      firstRoundMode = nextMode;
+      baselineCounts = { ...counts };
+      baselineSoloChoice = null;
+    }
     resultMode = nextMode;
     resultCounts = { ...counts };
     soloChoiceForResult = null;
@@ -1061,10 +1153,124 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
   }
 
   function enterSoloResult(choice: Choice): void {
+    if (round === 1) {
+      firstRoundMode = 'solo';
+      baselineSoloChoice = choice;
+      baselineCounts = null;
+    }
     resultMode = 'solo';
     resultCounts = null;
     soloChoiceForResult = choice;
     exposeResult();
+  }
+
+  function startSecondRound(): void {
+    if (round === 2 || !firstRoundMode) return;
+    round = 2;
+    mode = firstRoundMode;
+    store.setPreferredMode(mode);
+    resetModeData();
+    cardThinkComplete = thinkSec === 0;
+    qrError = null;
+    resultCounts = null;
+    resultTally = null;
+    resultHidden = false;
+    resultSummary = '';
+    renderCardPhase();
+    focusById('question-text');
+    announce(
+      mode === 'solo'
+        ? '2차 판단을 시작해요. 양쪽 논거를 읽고 다시 골라 보세요.'
+        : '2차 투표를 시작해요. 양쪽 논거를 읽고 다시 골라 보세요.',
+    );
+  }
+
+  function snapshotBox(title: string, counts: Counts): HTMLElement {
+    const t = tally(counts);
+    const keys: Choice[] = ['a', 'b', 'abstain'];
+    const list = h('ul', { class: 'round-snapshot' });
+    keys.forEach((key) => {
+      const label =
+        key === 'abstain' ? '판단 보류' : caseData.options[key === 'a' ? 0 : 1].label;
+      const percent = t.percents?.[key];
+      list.append(
+        h(
+          'li',
+          null,
+          h('span', { class: 'round-snapshot__label' }, h('span', { class: `side-key side-key--${key}`, 'aria-hidden': 'true', text: sideKey(key) }), label),
+          h('strong', { text: `${counts[key]}명` }),
+          percent !== undefined ? h('em', { text: `${percent}%` }) : null,
+        ),
+      );
+    });
+    return h(
+      'div',
+      { class: 'round-card' },
+      h('h3', { class: 'round-card__title', text: title }),
+      h('p', { class: 'round-card__meta', text: `참여 ${t.total}명` }),
+      list,
+    );
+  }
+
+  function buildRoundComparison(show: boolean): HTMLElement | null {
+    if (round !== 2 || !firstRoundMode || !show) return null;
+
+    if (firstRoundMode === 'solo') {
+      const first = baselineSoloChoice ?? 'abstain';
+      const second = soloChoiceForResult ?? 'abstain';
+      const same = first === second;
+      return h(
+        'section',
+        { class: 'round-compare round-compare--solo', 'aria-labelledby': 'round-compare-title' },
+        h('p', { class: 'eyebrow', text: '논거 읽기 전과 후' }),
+        h('h3', { id: 'round-compare-title', class: 'round-compare__title', text: '1차와 2차 판단' }),
+        h(
+          'div',
+          { class: 'round-solo-flow' },
+          h('div', { class: 'round-solo-box' }, h('span', { text: '1차' }), h('strong', { text: choiceText(caseData, first) })),
+          h('span', { class: 'round-arrow', 'aria-hidden': 'true', text: '→' }),
+          h('div', { class: 'round-solo-box' }, h('span', { text: '2차' }), h('strong', { text: choiceText(caseData, second) })),
+        ),
+        h('p', {
+          class: 'round-compare__note',
+          text: same
+            ? '같은 판정을 유지했어요. 이유가 더 분명해졌는지 이야기해 보세요.'
+            : '판정이 바뀌었어요. 어느 논거가 생각을 바꾸었는지 이야기해 보세요.',
+        }),
+      );
+    }
+
+    if (!baselineCounts || !resultCounts) return null;
+    const firstCounts = baselineCounts;
+    const secondCounts = resultCounts;
+    const keys: Choice[] = ['a', 'b', 'abstain'];
+    const deltas = keys.map((key) => {
+      const diff = secondCounts[key] - firstCounts[key];
+      const label =
+        key === 'abstain'
+          ? '보류'
+          : `${key.toUpperCase()} ${caseData.options[key === 'a' ? 0 : 1].label}`;
+      return `${label} ${diff === 0 ? '변화 없음' : `${diff > 0 ? '+' : ''}${diff}명`}`;
+    });
+
+    return h(
+      'section',
+      { class: 'round-compare', 'aria-labelledby': 'round-compare-title' },
+      h('p', { class: 'eyebrow', text: '논거 읽기 전과 후' }),
+      h('h3', { id: 'round-compare-title', class: 'round-compare__title', text: '1차와 2차 분포' }),
+      h(
+        'div',
+        { class: 'round-compare__grid' },
+        snapshotBox('1차', firstCounts),
+        h('span', { class: 'round-arrow', 'aria-hidden': 'true', text: '→' }),
+        snapshotBox('2차', secondCounts),
+      ),
+      h('p', { class: 'round-compare__delta', text: `변화: ${deltas.join(' · ')}` }),
+      h('p', {
+        class: 'round-compare__note',
+        text: '생각이 달라졌나요? 달라지지 않아도 괜찮아요. 어느 논거가 영향을 주었는지 이야기해 보세요.',
+      }),
+    );
   }
 
   function exposeResult(): void {
@@ -1094,8 +1300,10 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
     resultTally = null;
     const isSolo = resultMode === 'solo';
     const sections: Child[] = [];
+    const comparison = buildRoundComparison(true);
 
     if (isSolo) {
+      if (comparison) sections.push(comparison);
       const choice = soloChoiceForResult ?? 'abstain';
       sections.push(buildSoloChoiceSection(caseData, choice));
       resultSummary = `판정은 ${choiceText(caseData, choice)}입니다. 양쪽 논거와 토론 질문을 볼 수 있어요.`;
@@ -1107,6 +1315,7 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
       revealBlockEl = h(
         'div',
         { class: 'result-reveal', id: 'result-reveal' },
+        comparison,
         distribution.element,
         buildTagMessage(distribution.tally),
       );
@@ -1115,8 +1324,10 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
       sections.push(h('div', { class: 'result-reveal-wrap' }, revealBlockEl, placeholderEl));
     }
 
+    readAloud = createReadAloudButton(() => `${caseData.title}. ${caseData.question}`);
     argsSection = createArgumentsSection(caseData);
     const prompts = buildPromptsSection(caseData, !isSolo && resultTally?.tag === 'unanimous');
+    flowTimer = createFlowTimer();
     discussionTimer = createDiscussionTimer(store.getSettings().discussSec);
 
     const actionsLeft = h('div', { class: 'result-actions__left' });
@@ -1128,16 +1339,40 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
       );
       actionsLeft.append(resultHideButton);
     }
+    if (round === 1 && resultMode !== 'qr') {
+      actionsLeft.append(
+        h(
+          'button',
+          { type: 'button', class: 'btn btn--outline', onClick: () => startSecondRound() },
+          isSolo ? '논거 읽고 다시 판단하기' : '논거 읽고 다시 투표',
+        ),
+      );
+    }
+    actionsLeft.append(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn--outline',
+          onClick: () =>
+            printWorksheet({
+              caseData,
+              firstChoice: isSolo ? baselineSoloChoice : null,
+              secondChoice: isSolo && round === 2 ? soloChoiceForResult : null,
+            }),
+        },
+        '활동지 인쇄',
+      ),
+    );
 
+    const nextTarget = nextCaseForResult();
     const nextButton = h(
       'button',
       {
         type: 'button',
         class: 'btn btn--primary btn--lg',
-        onClick: () => {
-          const next = neighborCase(CASES, caseData.id, 1);
-          void navigate(caseHash(next.id));
-        },
+        title: `다음 사건: ${nextTarget.title}`,
+        onClick: () => void navigate(caseHash(nextTarget.id)),
       },
       '다음 사건',
       iconEl('arrowRight', 20),
@@ -1157,11 +1392,16 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
         'div',
         { class: 'meta-row' },
         h('span', { class: 'category-pill', text: CATEGORY_LABELS[caseData.category] }),
-        h('span', { class: 'meta-text', text: `${modeLabel(resultMode)} 모드` }),
+        h('span', { class: 'meta-text', text: `${modeLabel(resultMode)} 모드${round === 2 ? ' · 2차 투표' : ''}` }),
         h('span', { class: 'meta-text', text: AGE_LABELS[caseData.ageBand] }),
       ),
       h('h1', { class: 'result-case-title', id: 'result-title', tabindex: '-1', text: caseData.title }),
-      h('p', { class: 'result-case-question', text: caseData.question }),
+      h(
+        'div',
+        { class: 'result-header__question-row' },
+        h('p', { class: 'result-case-question', text: caseData.question }),
+        readAloud.button,
+      ),
     );
 
     const sheet = h(
@@ -1170,7 +1410,10 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
       header,
       ...sections,
       argsSection.element,
+      buildTalkFramesSection(),
       prompts,
+      buildReflectionSection(),
+      flowTimer.element,
       tools,
     );
 
@@ -1236,7 +1479,15 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
     });
   }
 
+  function onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (phase === 'card' && !destroyed && hasUnrevealedActivity()) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  }
+
   document.title = `${caseData.title} · 교실 재판소`;
+  window.addEventListener('beforeunload', onBeforeUnload);
   renderCardPhase();
 
   return {
@@ -1245,6 +1496,7 @@ export function createCaseView(caseId: string, modeOverride?: VoteMode): ViewIns
     handleKey,
     destroy: () => {
       destroyed = true;
+      window.removeEventListener('beforeunload', onBeforeUnload);
       disposeThinkTimer();
       disposeResultParts();
       clearActionHandlers();

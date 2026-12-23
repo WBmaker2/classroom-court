@@ -4,7 +4,12 @@ export const STORAGE_PREFIX = 'classroom-court:v1:';
 export const STORAGE_KEYS = {
   settings: `${STORAGE_PREFIX}settings`,
   progress: `${STORAGE_PREFIX}progress`,
+  playlist: `${STORAGE_PREFIX}playlist`,
 } as const;
+
+export type Playlist = { ids: string[] };
+export const PLAYLIST_MAX = 12;
+export const EMPTY_PLAYLIST: Playlist = Object.freeze({ ids: [] });
 
 export const DEFAULT_SETTINGS: Settings = Object.freeze({
   fontSize: 'md',
@@ -24,7 +29,7 @@ export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const FONT_SIZES: readonly FontSize[] = ['md', 'lg', 'xl'];
 const THINK_SECONDS = [0, 10, 20] as const;
 const DISCUSS_SECONDS = [60, 120, 180] as const;
-const CASE_ID_PATTERN = /^c(0[1-9]|1[0-9]|2[0-4])$/;
+const CASE_ID_PATTERN = /^c(0[1-9]|[12][0-9]|3[0-6])$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DONE_DAYS = 31;
 
@@ -146,6 +151,37 @@ export function saveSettings(
   }
 }
 
+export function normalizePlaylist(raw: unknown): Playlist {
+  const ids: string[] = [];
+  if (isRecord(raw) && Array.isArray(raw.ids)) {
+    for (const value of raw.ids) {
+      if (isCaseId(value) && !ids.includes(value)) ids.push(value);
+    }
+  }
+  return { ids: ids.slice(0, PLAYLIST_MAX) };
+}
+
+export function loadPlaylist(storage: StorageLike | null = getLocalStorage()): Playlist {
+  return normalizePlaylist(readJson(storage, STORAGE_KEYS.playlist));
+}
+
+export function savePlaylist(
+  playlist: Playlist,
+  storage: StorageLike | null = getLocalStorage(),
+): boolean {
+  if (!storage) return false;
+  try {
+    if (playlist.ids.length === 0) {
+      storage.removeItem(STORAGE_KEYS.playlist);
+    } else {
+      storage.setItem(STORAGE_KEYS.playlist, JSON.stringify({ ids: playlist.ids.slice(0, PLAYLIST_MAX) }));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function loadProgress(storage: StorageLike | null = getLocalStorage()): Progress {
   return normalizeProgress(readJson(storage, STORAGE_KEYS.progress));
 }
@@ -178,6 +214,7 @@ export function clearAppStorage(
       for (const key of keys) store.removeItem(key);
       store.removeItem(STORAGE_KEYS.settings);
       store.removeItem(STORAGE_KEYS.progress);
+      store.removeItem(STORAGE_KEYS.playlist);
     } catch {
       // Storage can be unavailable or frozen; resetting in memory still works.
     }

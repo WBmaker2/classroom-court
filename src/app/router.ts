@@ -1,7 +1,7 @@
 import type { VoteMode } from '../domain/types';
 
 export const ROOM_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/;
-const CASE_ID_PATTERN = /^c(0[1-9]|1[0-9]|2[0-4])$/;
+const CASE_ID_PATTERN = /^c(0[1-9]|[12][0-9]|3[0-6])$/;
 const MODES: readonly VoteMode[] = ['hands', 'relay', 'solo', 'qr'];
 
 export type Route =

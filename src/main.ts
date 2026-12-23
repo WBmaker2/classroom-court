@@ -2,6 +2,7 @@ import './styles/main.css';
 import { registerSW } from 'virtual:pwa-register';
 import { announce, openHelp, openSettings } from './app/dialogs';
 import { h } from './app/dom';
+import { isPresenting, setPresenting, togglePresenting } from './app/presentation';
 import { initRouter, setRouteGuard, type Route } from './app/router';
 import { store } from './app/store';
 import { getCase } from './data/catalog';
@@ -49,6 +50,19 @@ function renderHeader(): void {
       h(
         'nav',
         { class: 'app-bar__nav', 'aria-label': '앱 도구' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'bar-btn',
+            'aria-label': '발표 모드',
+            title: '발표 모드 (P)',
+            'aria-pressed': String(isPresenting()),
+            onClick: () => togglePresenting(),
+          },
+          iconEl('present', 20),
+          h('span', { class: 'bar-btn__text', text: '발표 모드' }),
+        ),
         h(
           'button',
           {
@@ -160,6 +174,27 @@ function setupPwa(): void {
   }
 }
 
+function createReloadView(): ViewInstance {
+  document.title = '새로고침이 필요해요 · 교실 재판소';
+  return {
+    element: h(
+      'div',
+      { class: 'view message-view' },
+      h('p', { class: 'eyebrow', text: '업데이트' }),
+      h('h1', { class: 'message-view__title', tabindex: '-1', text: '새 버전을 불러오려면 새로고침해 주세요.' }),
+      h('p', {
+        class: 'message-view__text',
+        text: '앱의 새 버전이 준비됐어요. 아래 버튼을 누르면 최신 화면으로 다시 열려요.',
+      }),
+      h(
+        'button',
+        { type: 'button', class: 'btn btn--primary btn--lg', onClick: () => window.location.reload() },
+        '새로고침',
+      ),
+    ),
+  };
+}
+
 async function renderRoute(route: Route, isFirstRender: boolean): Promise<void> {
   renderSequence += 1;
   const sequence = renderSequence;
@@ -184,9 +219,13 @@ async function renderRoute(route: Route, isFirstRender: boolean): Promise<void> 
       if (!isQrEnabled()) {
         view = createQrUnavailableView();
       } else {
-        const module = await import('./ui/room-panel');
-        if (sequence !== renderSequence) return;
-        view = module.createHostView(route.room);
+        try {
+          const module = await import('./ui/room-panel');
+          if (sequence !== renderSequence) return;
+          view = module.createHostView(route.room);
+        } catch {
+          view = createReloadView();
+        }
       }
       break;
     }
@@ -194,9 +233,13 @@ async function renderRoute(route: Route, isFirstRender: boolean): Promise<void> 
       if (!isQrEnabled()) {
         view = createQrUnavailableView();
       } else {
-        const module = await import('./ui/join');
-        if (sequence !== renderSequence) return;
-        view = module.createJoinView(route.room);
+        try {
+          const module = await import('./ui/join');
+          if (sequence !== renderSequence) return;
+          view = module.createJoinView(route.room);
+        } catch {
+          view = createReloadView();
+        }
       }
       break;
     }
@@ -237,6 +280,18 @@ function setupGlobalEvents(): void {
     if (event.repeat) return;
 
     const key = event.key;
+    if (key === 'p' || key === 'P') {
+      event.preventDefault();
+      togglePresenting();
+      return;
+    }
+    if (key === 'Escape') {
+      if (isPresenting()) {
+        event.preventDefault();
+        setPresenting(false);
+      }
+      return;
+    }
     if (key === '?') {
       event.preventDefault();
       openHelp();
@@ -268,6 +323,26 @@ function setupGlobalEvents(): void {
     const detail = (event as CustomEvent<string>).detail;
     showStorageWarning(detail || '이 브라우저에서는 기록을 저장할 수 없어요.');
   });
+
+  window.addEventListener('cc:presentation-changed', (event) => {
+    const active = Boolean((event as CustomEvent<{ presenting: boolean }>).detail?.presenting);
+    announce(active ? '발표 모드를 시작했어요. Esc 또는 P로 끝낼 수 있어요.' : '발표 모드를 끝냈어요.');
+  });
+
+  const exitButton = h(
+    'button',
+    {
+      type: 'button',
+      id: 'presentation-exit',
+      class: 'presentation-exit',
+      hidden: true,
+      onClick: () => setPresenting(false),
+    },
+    iconEl('present', 20),
+    '발표 모드 종료',
+    h('kbd', { text: 'Esc' }),
+  );
+  document.body.append(exitButton);
 }
 
 store.init();

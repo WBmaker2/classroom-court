@@ -22,7 +22,7 @@ describe('pickDailyCase', () => {
     expect(first.id).toBe(second.id);
   });
 
-  it('여러 날짜에서 24개 범위 안의 사건을 고르고 날짜별로 고르게 나뉜다', () => {
+  it('여러 날짜에서 36개 범위 안의 사건을 고르고 날짜별로 고르게 나뉜다', () => {
     const seen = new Set<string>();
     for (let day = 1; day <= 28; day += 1) {
       const id = pickDailyCase(CASES, `2026-02-${String(day).padStart(2, '0')}`).id;
@@ -60,7 +60,7 @@ describe('pickRandomCase', () => {
     const second = pickRandomCase(CASES, 'c01', () => 0);
     expect(first.id).toBe(second.id);
     expect(first.id).toBe('c02');
-    expect(pickRandomCase(CASES, 'c01', () => 0.999999).id).toBe('c24');
+    expect(pickRandomCase(CASES, 'c01', () => 0.999999).id).toBe('c36');
   });
 
   it('후보가 1개거나 없으면 안전하게 처리한다', () => {
@@ -75,10 +75,10 @@ describe('pickRandomCase', () => {
 
 describe('neighborCase', () => {
   it('처음과 끝에서 순환한다', () => {
-    expect(neighborCase(CASES, 'c01', -1).id).toBe('c24');
-    expect(neighborCase(CASES, 'c24', 1).id).toBe('c01');
+    expect(neighborCase(CASES, 'c01', -1).id).toBe('c36');
+    expect(neighborCase(CASES, 'c36', 1).id).toBe('c01');
     expect(neighborCase(CASES, 'c01', 1).id).toBe('c02');
-    expect(neighborCase(CASES, 'c24', -1).id).toBe('c23');
+    expect(neighborCase(CASES, 'c36', -1).id).toBe('c35');
   });
 
   it('알 수 없는 ID는 첫 사건을 기준으로 계산한다', () => {

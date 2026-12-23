@@ -25,8 +25,8 @@ const CATEGORIES: readonly CaseCategory[] = [
 ];
 const AGE_BANDS: readonly AgeBand[] = ['elementary-upper', 'middle', 'high', 'all'];
 
-const EXPECTED_IDS = Array.from({ length: 24 }, (_, i) => `c${String(i + 1).padStart(2, '0')}`);
-const ID_PATTERN = /^c(0[1-9]|1[0-9]|2[0-4])$/;
+const EXPECTED_IDS = Array.from({ length: 36 }, (_, i) => `c${String(i + 1).padStart(2, '0')}`);
+const ID_PATTERN = /^c(0[1-9]|[12][0-9]|3[0-6])$/;
 
 const PII_PATTERNS: { label: string; pattern: RegExp }[] = [
   { label: '이메일', pattern: /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i },
@@ -94,7 +94,7 @@ function validateCase(item: unknown, index: number, issues: string[]): CourtCase
 
   const id = item.id;
   if (typeof id !== 'string' || !ID_PATTERN.test(id)) {
-    issues.push(`${basePath}.id: c01~c24 형식이어야 합니다.`);
+    issues.push(`${basePath}.id: c01~c36 형식이어야 합니다.`);
   }
   const path = typeof id === 'string' && ID_PATTERN.test(id) ? `${basePath} (${id})` : basePath;
 
@@ -292,8 +292,8 @@ export function validateCasePack(raw: unknown): CourtCase[] {
     issues.push('cases: 배열이어야 합니다.');
     throw new CasePackError(issues);
   }
-  if (raw.cases.length !== 24) {
-    issues.push(`cases: 정확히 24개여야 합니다(현재 ${raw.cases.length}개).`);
+  if (raw.cases.length !== 36) {
+    issues.push(`cases: 정확히 36개여야 합니다(현재 ${raw.cases.length}개).`);
   }
 
   const seen = new Set<string>();
@@ -317,8 +317,8 @@ export function validateCasePack(raw: unknown): CourtCase[] {
       issues.push(`cases: ${expected} 카드가 없습니다.`);
     }
   }
-  if (raw.cases.length === 24 && idsOutOfOrder(idsInOrder)) {
-    issues.push('cases: c01~c24 순서로 정렬되어야 합니다.');
+  if (raw.cases.length === 36 && idsOutOfOrder(idsInOrder)) {
+    issues.push('cases: c01~c36 순서로 정렬되어야 합니다.');
   }
 
   if (issues.length > 0) {

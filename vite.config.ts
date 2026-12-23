@@ -4,36 +4,47 @@ import { VitePWA } from 'vite-plugin-pwa';
 const base = process.env.BASE_PATH || '/';
 const qrEnabled =
   process.env.VITE_ENABLE_QR === 'true' &&
-  Boolean(process.env.VITE_SUPABASE_URL) &&
-  Boolean(process.env.VITE_SUPABASE_ANON_KEY);
+  Boolean(process.env.VITE_FIREBASE_API_KEY) &&
+  Boolean(process.env.VITE_FIREBASE_PROJECT_ID) &&
+  Boolean(process.env.VITE_FIREBASE_APP_ID);
+const firebaseEmulator = process.env.VITE_FIREBASE_USE_EMULATORS === 'true';
+const functionsRegion = process.env.VITE_FIREBASE_FUNCTIONS_REGION || 'asia-northeast3';
+const projectId = process.env.VITE_FIREBASE_PROJECT_ID || 'demo-classroom-court';
 
 function contentSecurityPolicy(): string {
+  const connect = ["'self'"];
+  let scriptSrc = "'self'";
+  const extra: string[] = [];
+
+  if (qrEnabled) {
+    scriptSrc += ' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/';
+    extra.push("frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/");
+    if (firebaseEmulator) {
+      connect.push('http://127.0.0.1:8080', 'http://127.0.0.1:5001');
+    } else {
+      connect.push(
+        `https://${functionsRegion}-${projectId}.cloudfunctions.net`,
+        'https://firestore.googleapis.com',
+        'https://firebaseinstallations.googleapis.com',
+        'https://firebaseappcheck.googleapis.com',
+        'https://content-firebaseappcheck.googleapis.com',
+        'https://recaptchaenterprise.googleapis.com',
+      );
+    }
+  }
+
   const directives = [
     "default-src 'self'",
-    "script-src 'self'",
+    `script-src ${scriptSrc}`,
     "style-src 'self'",
     "img-src 'self' data:",
     "font-src 'self'",
-    "connect-src 'self'",
+    `connect-src ${qrEnabled ? connect.join(' ') : "'none'"}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
+    ...extra,
   ];
-
-  if (qrEnabled && process.env.VITE_SUPABASE_URL) {
-    try {
-      const url = new URL(process.env.VITE_SUPABASE_URL);
-      const wsProtocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-      const index = directives.indexOf("connect-src 'self'");
-      directives[index] = `connect-src 'self' ${url.origin} ${wsProtocol}//${url.host}`;
-    } catch {
-      // A malformed URL leaves the strict same-origin policy in place.
-    }
-  } else {
-    const index = directives.indexOf("connect-src 'self'");
-    directives[index] = "connect-src 'none'";
-  }
-
   return directives.join('; ');
 }
 
@@ -81,6 +92,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        // QR 전용 청크는 온라인에서만 쓰므로 첫 방문 선캐시에서 제외한다.
+        globIgnores: ['**/firebase-room-*.js', '**/room-panel-*.js', '**/join-*.js'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         clientsClaim: true,

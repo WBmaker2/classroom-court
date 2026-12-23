@@ -7,6 +7,7 @@
 | 앱 유형 | 정적 웹 앱(Phase 1) + 선택적 실시간 교실 투표(Phase 2) |
 | 대상 사용자 | 초등 4~6학년, 중·고등학생 / 도덕·국어·사회·창체 교사 |
 | 한 줄 소개 | 생활 속 딜레마 사건을 읽고 3초 안에 유죄/무죄(또는 A/B)로 판정한 뒤, 학급 분포와 양쪽 논거를 보며 5분 토론을 시작하는 앱 |
+| 구현 메모 (2026-12-24) | 이 문서는 초안(v0.1) 기준 설계입니다. 실제 구현에서는 사건 카드가 36개로 늘고, Phase 2 백엔드는 Firebase(Firestore·Functions·App Check·Scheduler)로 전환되었습니다. 2차 개선 내용은 `docs/plans/classroom-court-improvements-plan.md`, Firebase 구현은 `docs/plans/classroom-court-firebase-backend-plan.md`를 함께 보세요. |
 
 ---
 

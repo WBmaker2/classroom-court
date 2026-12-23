@@ -2,14 +2,27 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 문서 버전 | 1.0 |
+| 문서 버전 | 1.0 (구현 반영) |
 | 작성일 | 2026-12-23 |
-| 상태 | 계획(구현 전) |
+| 최종 갱신 | 2026-12-24 |
+| 상태 | **구현 완료(에뮬레이터 검증)**. 실제 Firebase 프로젝트 배포·App Check 키 등록은 운영 단계 |
 | 대상 | Phase 2 선택 기능 — QR 실시간 교실 투표 |
 | 대체 범위 | 설계 문서 §6.3·§7.1·§7.5·§7.6, 구현 계획 §6의 Supabase 구성 |
 | 프런트엔드 | GitHub Pages 정적 배포 유지 (`https://wbmaker2.github.io/classroom-court/`) |
 | 백엔드 | Firebase — Cloud Firestore, Cloud Functions for Firebase(v2), App Check, Cloud Scheduler |
 | 예상 공수 | 1.5~2일 (에뮬레이터 테스트·실제 프로젝트 검증 포함) |
+
+---
+
+## 0. 구현 현황 (2026-12-24)
+
+- `functions/src/index.ts`·`functions/src/core.ts`: Callable 6개와 `cleanupExpiredRooms` 구현. `enforceAppCheck`는 프로덕션에서 켜고 Functions 에뮬레이터에서 자동 해제한다.
+- `firestore.rules`: `publicRooms/{code}` 단건 `get`(없는 문서 포함, 만료 전) 외 모든 클라이언트 접근 차단.
+- `firebase.json`, `firestore.indexes.json`, `.firebaserc`(에뮬레이터 기본 `demo-classroom-court`) 추가. `firestore.indexes.json`에 `publicRooms.expiresAt` TTL 보조 정책을 둔다.
+- 클라이언트: `src/realtime/firebase-room.ts`와 `firebase-room` 동적 청크, `room-panel.ts`·`join.ts`는 `onSnapshot` 구독으로 전환. Supabase 코드·마이그레이션·의존성 제거.
+- 익명 기기 기록은 방 코드별 `localStorage`에 24시간 보관(탭 재진입 재투표 방지), 교사 방 기록은 기본 `sessionStorage` + 생성 시 체크한 경우에만 `localStorage` 24시간 보관.
+- Firebase 에뮬레이터 통합 테스트 `scripts/test-firebase-emulator.mjs` 96개 검증 통과: 규칙, 생성, 검증, 투표·중복·동시 제출, 호스트 토큰, 마감, 공개, 다음 사건, 종료, 만료 차단.
+- 아직 하지 않은 운영 단계: 실제 프로젝트에서 `firebase deploy --only functions,firestore:rules,firestore:indexes` 실행, App Check 사이트 키 등록·모니터링 모드 관찰, 실제 교실 다중 기기 점검, Blaze 예산 알림 설정.
 
 ---
 

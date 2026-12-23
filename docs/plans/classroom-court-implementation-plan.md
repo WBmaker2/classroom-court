@@ -10,6 +10,8 @@
 | 현재 상태 | Phase 1 앱 구현·GitHub Pages 배포. Phase 2 백엔드는 Firebase 전환 계획으로 대체 |
 
 > **2026-12-23 방향 변경:** Phase 2(QR 실시간 투표) 백엔드는 Firebase로 전환한다. 새 실행 계획은 [`docs/plans/classroom-court-firebase-backend-plan.md`](classroom-court-firebase-backend-plan.md)이며, 이 문서의 §6과 `src/realtime/supabase-room.ts`·`supabase/` 구현은 초기 Supabase 프로토타입으로 대체한다. Phase 1과 Phase 3의 품질·배포 원칙은 그대로 유효하다.
+>
+> **2026-12-24 갱신:** Firebase 백엔드 전환과 2차 개선(36개 카드, 수업 코스·순서, 2차 투표, 진행 템플릿, 말틀, 활동지, 발표 모드, 읽어주기 등)을 구현하고 Supabase 프로토타입을 제거했다. 실제 구현 기준은 [`docs/plans/classroom-court-improvements-plan.md`](classroom-court-improvements-plan.md)와 [`docs/plans/classroom-court-firebase-backend-plan.md`](classroom-court-firebase-backend-plan.md)다.
 
 ---
 

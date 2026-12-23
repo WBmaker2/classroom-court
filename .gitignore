@@ -1,7 +1,13 @@
 node_modules/
+functions/lib/
 dist/
 dist-*/
 dev-dist/
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+firebase-export-*
 .vite/
 coverage/
 test-results/

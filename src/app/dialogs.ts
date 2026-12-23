@@ -297,7 +297,7 @@ export function openSettings(): void {
     'section',
     { class: 'settings-danger', 'aria-labelledby': 'settings-reset-title' },
     h('h3', { id: 'settings-reset-title', class: 'settings-danger__title', text: '이 기기의 기록' }),
-    h('p', { class: 'fieldset__hint', text: '진행 기록은 이 브라우저에만 저장됩니다. 초기화해도 24개 사건 카드는 그대로 남아요.' }),
+    h('p', { class: 'fieldset__hint', text: '진행 기록과 수업 순서는 이 브라우저에만 저장됩니다. 초기화해도 사건 카드는 그대로 남아요.' }),
     resetButton,
   );
   form.append(resetBlock);
@@ -345,6 +345,7 @@ export function openHelp(): void {
       shortcutRow(['←', '→'], '이전 사건 · 다음 사건'),
       shortcutRow(['R'], '결과 공개 · 결과 화면에서는 숨기기/다시 보기'),
       shortcutRow(['F'], '전체 화면 들어가기 · 나가기'),
+      shortcutRow(['P'], '발표 모드 들어가기 · 나가기 (Esc로도 종료)'),
       shortcutRow(['?'], '이 도움말 열기'),
       shortcutRow(['Esc'], '대화상자 닫기'),
     ),

@@ -20,6 +20,7 @@ const ICON_PATHS = {
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
   qr: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20v.01M20 20v.01M20 17v.01M17 20v.01"/>',
   play: '<path d="m7 4 13 8-13 8z"/>',
+  present: '<rect x="3" y="4" width="18" height="12"/><path d="M12 16v5M8 21h8"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   reset: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5"/>',
   users:

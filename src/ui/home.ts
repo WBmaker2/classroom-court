@@ -1,5 +1,5 @@
 import { store } from '../app/store';
-import { openUpdates } from '../app/dialogs';
+import { announce, openUpdates } from '../app/dialogs';
 import { h } from '../app/dom';
 import { caseHash, navigate } from '../app/router';
 import {
@@ -8,11 +8,14 @@ import {
   CASE_COUNT,
   CATEGORY_LABELS,
   CATEGORY_ORDER,
+  getCase,
   getCaseNumber,
 } from '../data/catalog';
+import { LESSON_SERIES } from '../data/series';
 import { formatLocalDate, pickDailyCase, pickRandomCase } from '../domain/cases';
 import type { CaseCategory, CourtCase } from '../domain/types';
 import { iconEl } from './icons';
+import { openPlaylistEditor } from './playlist-dialog';
 import type { ViewInstance } from './types';
 
 type Filter = 'all' | CaseCategory;
@@ -226,6 +229,138 @@ export function createHomeView(): ViewInstance {
     '업데이트 내역',
   );
 
+  function playlistIds(): string[] {
+    return store.getPlaylist().filter((id) => Boolean(getCase(id)));
+  }
+
+  function startPlaylist(): void {
+    const first = playlistIds()[0];
+    if (first) void navigate(caseHash(first));
+  }
+
+  const seriesGrid = h('div', { class: 'series-grid' });
+  for (const series of LESSON_SERIES) {
+    const caseTitles = series.caseIds
+      .map((id) => getCase(id))
+      .filter((item): item is CourtCase => Boolean(item));
+    seriesGrid.append(
+      h(
+        'article',
+        { class: 'series-card' },
+        h('h3', { class: 'series-card__title', text: series.title }),
+        h('p', { class: 'series-card__desc', text: series.description }),
+        h(
+          'ol',
+          { class: 'series-card__cases' },
+          ...caseTitles.map((item) =>
+            h('li', null, h('a', { href: caseHash(item.id), text: item.title })),
+          ),
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn--outline series-card__start',
+            onClick: () => {
+              store.setPlaylist([...series.caseIds]);
+              const first = series.caseIds[0];
+              if (first) void navigate(caseHash(first));
+            },
+          },
+          '이 코스로 수업 시작',
+          iconEl('arrowRight', 18),
+        ),
+      ),
+    );
+  }
+
+  const seriesSection = h(
+    'section',
+    { class: 'series-section', 'aria-labelledby': 'series-title' },
+    h(
+      'header',
+      { class: 'section-head series-head' },
+      h(
+        'div',
+        null,
+        h('p', { class: 'eyebrow', text: '이어서 수업하기' }),
+        h('h2', { id: 'series-title', class: 'section-title section-title--lg', text: '주제별 수업 코스' }),
+      ),
+      h('p', { class: 'section-kicker series-kickoff', text: '4개 사건을 차례로 열어 한 차시나 한 단원 흐름으로 이어 갈 수 있어요.' }),
+    ),
+    seriesGrid,
+  );
+
+  const playlistBody = h('div', { class: 'playlist-panel__body' });
+
+  function renderPlaylistBody(): void {
+    const ids = playlistIds();
+    if (ids.length === 0) {
+      playlistBody.replaceChildren(
+        h('div', { class: 'playlist-empty-state' }, h('p', { text: '아직 만든 수업 순서가 없어요. 사건을 3~4개 골라 이번 차시 순서를 만들어 보세요.' })),
+        h(
+          'button',
+          { type: 'button', class: 'btn btn--outline', onClick: () => openPlaylistEditor() },
+          '순서 편집',
+          iconEl('plus', 18),
+        ),
+      );
+      return;
+    }
+    const list = h('ol', { class: 'playlist-preview' });
+    ids.forEach((id) => {
+      const item = getCase(id);
+      if (!item) return;
+      list.append(
+        h(
+          'li',
+          null,
+          h('a', { href: caseHash(item.id), text: item.title }),
+          h('span', { text: CATEGORY_LABELS[item.category] }),
+        ),
+      );
+    });
+    playlistBody.replaceChildren(
+      list,
+      h(
+        'div',
+        { class: 'playlist-panel__actions' },
+        h('button', { type: 'button', class: 'btn btn--primary', onClick: () => startPlaylist() }, '수업 시작', iconEl('arrowRight', 18)),
+        h('button', { type: 'button', class: 'btn btn--outline', onClick: () => openPlaylistEditor() }, '순서 편집'),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn--ghost',
+            onClick: () => {
+              store.setPlaylist([]);
+              announce('수업 순서를 비웠어요.');
+            },
+          },
+          '비우기',
+        ),
+      ),
+    );
+  }
+
+  const playlistSection = h(
+    'section',
+    { class: 'playlist-section', 'aria-labelledby': 'playlist-title' },
+    h(
+      'header',
+      { class: 'section-head' },
+      h(
+        'div',
+        null,
+        h('p', { class: 'eyebrow', text: '이 기기에만 저장' }),
+        h('h2', { id: 'playlist-title', class: 'section-title section-title--lg', text: '내 수업 순서' }),
+      ),
+      h('p', { class: 'section-kicker', text: '최대 12개 사건을 원하는 순서로 담아 두면 결과의 다음 사건 버튼이 이 순서를 따라가요.' }),
+    ),
+    playlistBody,
+  );
+  renderPlaylistBody();
+
   const principlesSection = h(
     'section',
     { class: 'principles-section', 'aria-labelledby': 'principles-title' },
@@ -275,14 +410,19 @@ export function createHomeView(): ViewInstance {
     ),
   );
 
-  const root = h('div', { class: 'view home-view' }, hero, indexSection, principlesSection);
+  const root = h('div', { class: 'view home-view' }, hero, indexSection, seriesSection, playlistSection, principlesSection);
 
   function onProgressChange(): void {
     seen = new Set(store.getProgress().seenIds);
     ledgerNumber.textContent = String(store.todayCount());
     renderList();
   }
+
+  function onPlaylistChange(): void {
+    renderPlaylistBody();
+  }
   window.addEventListener('cc:progress-changed', onProgressChange);
+  window.addEventListener('cc:playlist-changed', onPlaylistChange);
 
   renderList();
 
@@ -290,6 +430,7 @@ export function createHomeView(): ViewInstance {
     element: root,
     destroy: () => {
       window.removeEventListener('cc:progress-changed', onProgressChange);
+      window.removeEventListener('cc:playlist-changed', onPlaylistChange);
     },
   };
 }

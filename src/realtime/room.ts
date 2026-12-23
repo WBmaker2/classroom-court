@@ -1,6 +1,6 @@
 import type { Choice, Counts } from '../domain/types';
 
-export type RoomPhase = 'open' | 'closed' | 'revealed';
+export type RoomPhase = 'open' | 'closed' | 'revealed' | 'ended';
 
 export type PublicRoom = {
   case_id: string;
@@ -11,30 +11,28 @@ export type PublicRoom = {
   counts?: Counts | null;
 };
 
-export type RoomEvent = 'reveal' | 'case-changed' | 'closed' | 'sync';
-
-export type RoomSubscription = {
-  close: () => void;
-  send: (event: Exclude<RoomEvent, 'sync'>) => void;
-};
-
 export type CourtRoomAdapter = {
-  createRoom: (
-    caseId: string,
-    expectedCount: number,
-  ) => Promise<{ code: string; hostToken: string; joinUrl: string }>;
-  getPublicRoom: (code: string) => Promise<PublicRoom>;
-  submitVote: (
+  createRoom: (input: {
+    caseId: string;
+    expectedCount: number;
+    hostToken: string;
+  }) => Promise<{ code: string }>;
+  watchPublicRoom: (
     code: string,
-    caseId: string,
-    voterId: string,
-    choice: Choice,
-  ) => Promise<{ joined: number }>;
-  tally: (code: string, hostToken: string) => Promise<{ joined: number; counts: Counts }>;
-  close: (code: string, hostToken: string) => Promise<void>;
-  reveal: (code: string, hostToken: string) => Promise<Counts>;
-  startCase: (code: string, hostToken: string, caseId: string) => Promise<void>;
-  subscribeRoom: (code: string, onEvent: (event: RoomEvent) => void) => RoomSubscription;
+    onRoom: (room: PublicRoom) => void,
+    onError: (error: RoomError) => void,
+  ) => () => void;
+  getPublicRoom: (code: string) => Promise<PublicRoom>;
+  submitVote: (input: {
+    code: string;
+    caseId: string;
+    voterId: string;
+    choice: Choice;
+  }) => Promise<{ joined: number }>;
+  close: (input: { code: string; hostToken: string }) => Promise<void>;
+  reveal: (input: { code: string; hostToken: string }) => Promise<Counts>;
+  startCase: (input: { code: string; hostToken: string; caseId: string }) => Promise<void>;
+  endRoom: (input: { code: string; hostToken: string }) => Promise<void>;
 };
 
 export type RoomErrorCode =
@@ -42,9 +40,13 @@ export type RoomErrorCode =
   | 'ROOM_EXPIRED'
   | 'ROOM_CLOSED'
   | 'ROOM_REVEALED'
+  | 'ROOM_ENDED'
   | 'CASE_MISMATCH'
   | 'CASE_ALREADY_USED'
   | 'HOST_AUTH_FAILED'
+  | 'NO_VOTES'
+  | 'INVALID_STATE'
+  | 'ROOM_CODE_EXHAUSTED'
   | 'INVALID_INPUT'
   | 'NETWORK'
   | 'UNKNOWN';
@@ -54,9 +56,13 @@ export const TERMINAL_ROOM_ERRORS: readonly RoomErrorCode[] = [
   'ROOM_EXPIRED',
   'ROOM_CLOSED',
   'ROOM_REVEALED',
+  'ROOM_ENDED',
   'CASE_MISMATCH',
   'CASE_ALREADY_USED',
   'HOST_AUTH_FAILED',
+  'NO_VOTES',
+  'INVALID_STATE',
+  'ROOM_CODE_EXHAUSTED',
   'INVALID_INPUT',
 ];
 
@@ -75,9 +81,13 @@ const ERROR_TOKENS: RoomErrorCode[] = [
   'ROOM_EXPIRED',
   'ROOM_CLOSED',
   'ROOM_REVEALED',
+  'ROOM_ENDED',
   'CASE_MISMATCH',
   'CASE_ALREADY_USED',
   'HOST_AUTH_FAILED',
+  'NO_VOTES',
+  'INVALID_STATE',
+  'ROOM_CODE_EXHAUSTED',
   'INVALID_INPUT',
   'NETWORK',
   'UNKNOWN',
@@ -103,7 +113,7 @@ export function parseRoomError(error: unknown): RoomError {
     }
   }
 
-  if (!message || /fetch|network|load failed|timeout|offline|connection/i.test(message)) {
+  if (!message || /fetch|network|load failed|timeout|offline|connection|unavailable/i.test(message)) {
     return new RoomError('NETWORK', message || '네트워크 연결을 확인해 주세요.');
   }
   return new RoomError('UNKNOWN', message);
@@ -125,12 +135,20 @@ export function roomErrorMessage(error: unknown): string {
       return '투표가 마감된 방이에요.';
     case 'ROOM_REVEALED':
       return '이미 결과가 공개된 방이에요.';
+    case 'ROOM_ENDED':
+      return '선생님이 방을 종료했어요.';
     case 'CASE_MISMATCH':
       return '사건이 바뀌었어요. 화면을 다시 불러옵니다.';
     case 'CASE_ALREADY_USED':
       return '이미 이 방에서 진행한 사건이에요. 다른 사건을 고르거나 새 방을 만들어 주세요.';
     case 'HOST_AUTH_FAILED':
       return '교사용 방 정보가 맞지 않아요. 방을 다시 만들거나 손들기 모드로 진행해 주세요.';
+    case 'NO_VOTES':
+      return '아직 제출된 표가 없어요. 한 명 이상 투표하면 결과를 공개할 수 있어요.';
+    case 'INVALID_STATE':
+      return '지금 방 상태에서는 할 수 없는 동작이에요. 화면을 새로 확인해 주세요.';
+    case 'ROOM_CODE_EXHAUSTED':
+      return '방 코드를 만들지 못했어요. 잠시 후 다시 시도해 주세요.';
     case 'INVALID_INPUT':
       return '입력한 정보가 올바르지 않아요.';
     case 'NETWORK':

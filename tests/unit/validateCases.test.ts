@@ -32,12 +32,12 @@ function expectIssues(pack: unknown, fragment: string): void {
   }
 }
 
-describe('실제 사건 카드 24개', () => {
+describe('실제 사건 카드 36개', () => {
   it('구조·길이·금칙 패턴 검증을 통과한다', () => {
     const cases = validateCasePack(rawCases);
-    expect(cases).toHaveLength(24);
+    expect(cases).toHaveLength(36);
     expect(cases.map((item) => item.id)).toEqual(
-      Array.from({ length: 24 }, (_, i) => `c${String(i + 1).padStart(2, '0')}`),
+      Array.from({ length: 36 }, (_, i) => `c${String(i + 1).padStart(2, '0')}`),
     );
   });
 
@@ -48,11 +48,11 @@ describe('실제 사건 카드 24개', () => {
       return acc;
     }, {});
     expect(counts).toEqual({
-      digital: 5,
-      classroom: 5,
-      relationship: 5,
-      consumer: 4,
-      environment: 5,
+      digital: 8,
+      classroom: 7,
+      relationship: 7,
+      consumer: 7,
+      environment: 7,
     });
     expect(cases.find((item) => item.id === 'c10')?.category).toBe('environment');
   });
@@ -60,9 +60,9 @@ describe('실제 사건 카드 24개', () => {
   it('연령대가 초등 고학년·중등·고등에 고루 분포한다', () => {
     const cases = validateCasePack(rawCases);
     const count = (band: string) => cases.filter((item) => item.ageBand === band).length;
-    expect(count('elementary-upper')).toBeGreaterThanOrEqual(8);
-    expect(count('middle')).toBeGreaterThanOrEqual(8);
-    expect(count('high')).toBeGreaterThanOrEqual(4);
+    expect(count('elementary-upper')).toBeGreaterThanOrEqual(14);
+    expect(count('middle')).toBeGreaterThanOrEqual(14);
+    expect(count('high')).toBeGreaterThanOrEqual(8);
   });
 
   it('민감 카드에는 교사용 메모가 있다', () => {
@@ -76,10 +76,10 @@ describe('실제 사건 카드 24개', () => {
 });
 
 describe('validateCasePack 오류 검출', () => {
-  it('24개가 아니면 실패한다', () => {
+  it('36개가 아니면 실패한다', () => {
     const pack = clone();
-    const shorter = { ...pack, cases: pack.cases.slice(0, 23) };
-    expectIssues(shorter, '정확히 24개');
+    const shorter = { ...pack, cases: pack.cases.slice(0, 35) };
+    expectIssues(shorter, '정확히 36개');
   });
 
   it('ID가 중복되면 실패한다', () => {

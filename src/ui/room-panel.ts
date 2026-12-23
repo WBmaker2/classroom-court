@@ -9,16 +9,26 @@ import { withRetry } from '../realtime/retry';
 import {
   parseRoomError,
   roomErrorMessage,
-  isTerminalRoomError,
   type CourtRoomAdapter,
   type PublicRoom,
   type RoomPhase,
-  type RoomSubscription,
 } from '../realtime/room';
 import { renderQr } from '../realtime/qr';
-import { buildJoinUrl, getHostRecord, removeHostRecord, saveHostRecord, type HostRecord } from '../realtime/session';
+import {
+  buildJoinUrl,
+  getHostRecord,
+  removeHostRecord,
+  saveHostRecord,
+  type HostRecord,
+} from '../realtime/session';
 import { createArgumentsSection, type ArgumentsSection } from './arguments';
+import { createFlowTimer, type FlowTimerHandle } from './flow-timer';
 import { iconEl } from './icons';
+import {
+  buildCurriculumRow,
+  buildReflectionSection,
+  buildTalkFramesSection,
+} from './lesson-extras';
 import {
   buildDistributionSection,
   buildHiddenPlaceholder,
@@ -28,6 +38,7 @@ import {
 } from './result';
 import { createDiscussionTimer, type DiscussionTimerHandle } from './timers';
 import type { ViewInstance } from './types';
+import { printWorksheet } from './worksheet';
 
 function safeCounts(value: Counts | null | undefined): Counts {
   if (!value) return { a: 0, b: 0, abstain: 0 };
@@ -78,35 +89,32 @@ export function createHostView(code: string): ViewInstance {
   if (!usedCaseIds.includes(caseId)) usedCaseIds.push(caseId);
 
   let adapter: CourtRoomAdapter | null = null;
-  let subscription: RoomSubscription | null = null;
+  let unsubscribe: (() => void) | null = null;
   let loaded = false;
   let phase: RoomPhase | null = null;
   let joined = 0;
   let counts: Counts | null = null;
-  let failureCount = 0;
-  let offlineBanner = false;
-  let initialNetworkError: string | null = null;
-  let terminalError: string | null = null;
+  let fatalError: string | null = null;
+  let connectError: string | null = null;
   let actionError: string | null = null;
   let actionNotice: string | null = null;
-  let busy: 'load' | 'close' | 'reveal' | 'start' | 'end' | null = 'load';
+  let retryAction: (() => Promise<void>) | null = null;
+  let busy: 'close' | 'reveal' | 'start' | 'end' | null = null;
   let qrCollapsed = false;
   let resultHidden = false;
   let resultSummary = '';
-  let retryAction: (() => Promise<void>) | null = null;
   let leavingIntentionally = false;
   let destroyed = false;
-  let refreshing = false;
-  let pollTimer: number | null = null;
 
   let argsSection: ArgumentsSection | null = null;
   let discussionTimer: DiscussionTimerHandle | null = null;
+  let flowTimer: FlowTimerHandle | null = null;
   let revealBlockEl: HTMLElement | null = null;
   let placeholderEl: HTMLElement | null = null;
   let hideButtonEl: HTMLButtonElement | null = null;
+  let bannerEl: HTMLElement | null = null;
   let joinedEl: HTMLElement | null = null;
   let expectedEl: HTMLElement | null = null;
-  let bannerEl: HTMLElement | null = null;
   let revealBtnEl: HTMLButtonElement | null = null;
   let revealHintEl: HTMLElement | null = null;
 
@@ -114,13 +122,26 @@ export function createHostView(code: string): ViewInstance {
   const settings = store.getSettings();
 
   function persistRecord(): void {
-    saveHostRecord(code, {
-      hostToken,
-      expectedCount,
-      caseId,
-      usedCaseIds: [...new Set(usedCaseIds)],
-      createdAt: record.createdAt,
-    });
+    const persistent = (() => {
+      try {
+        const raw = window.localStorage.getItem('classroom-court:v1:host-rooms');
+        return Boolean(raw && raw.includes(`"${code}"`));
+      } catch {
+        return false;
+      }
+    })();
+    saveHostRecord(
+      code,
+      {
+        hostToken,
+        expectedCount,
+        caseId,
+        usedCaseIds: [...new Set(usedCaseIds)],
+        createdAt: record.createdAt,
+        expiresAt: record.expiresAt,
+      },
+      persistent,
+    );
   }
 
   function disposeResultParts(): void {
@@ -128,6 +149,8 @@ export function createHostView(code: string): ViewInstance {
     argsSection = null;
     discussionTimer?.destroy();
     discussionTimer = null;
+    flowTimer?.destroy();
+    flowTimer = null;
     revealBlockEl = null;
     placeholderEl = null;
     hideButtonEl = null;
@@ -142,33 +165,6 @@ export function createHostView(code: string): ViewInstance {
     revealHintEl = null;
   }
 
-  function shouldPoll(): boolean {
-    return (
-      !destroyed &&
-      !document.hidden &&
-      loaded &&
-      !terminalError &&
-      busy === null &&
-      (phase === 'open' || phase === 'closed')
-    );
-  }
-
-  function clearPoll(): void {
-    if (pollTimer !== null) {
-      window.clearTimeout(pollTimer);
-      pollTimer = null;
-    }
-  }
-
-  function schedulePoll(delay = 2000): void {
-    clearPoll();
-    if (!shouldPoll()) return;
-    pollTimer = window.setTimeout(() => {
-      pollTimer = null;
-      void refresh(false);
-    }, delay);
-  }
-
   function updateJoinedUI(): void {
     if (joinedEl) joinedEl.textContent = String(joined);
     if (expectedEl) expectedEl.textContent = String(expectedCount);
@@ -180,8 +176,12 @@ export function createHostView(code: string): ViewInstance {
     if (revealHintEl) {
       revealHintEl.textContent =
         joined < 1
-          ? '한 명 이상 제출하면 결과를 공개할 수 있어요.'
-          : '준비되면 결과를 공개하세요. 공개 전에는 선택별 집계가 보이지 않아요.';
+          ? phase === 'closed'
+            ? '아직 제출된 표가 없어 결과를 공개할 수 없어요.'
+            : '한 명 이상 제출하면 결과를 공개할 수 있어요.'
+          : phase === 'closed'
+            ? '준비되면 결과를 공개하세요. 공개 전에는 선택별 집계가 보이지 않아요.'
+            : '준비되면 결과를 공개하세요. 공개 전에는 선택별 집계가 보이지 않아요.';
     }
   }
 
@@ -193,7 +193,7 @@ export function createHostView(code: string): ViewInstance {
         h('div', { class: 'banner banner--info', role: 'status' }, h('p', { text: actionNotice })),
       );
     }
-    const message = actionError ?? (offlineBanner ? '실시간 연결이 불안정해요. 자동으로 다시 연결하고 있어요.' : null);
+    const message = actionError ?? connectError;
     if (message) {
       bannerEl.append(
         h(
@@ -212,11 +212,11 @@ export function createHostView(code: string): ViewInstance {
                   const action = retryAction;
                   retryAction = null;
                   actionError = null;
+                  connectError = null;
                   actionNotice = null;
-                  failureCount = 0;
                   updateBanner();
                   if (action) void action();
-                  else void refresh(false);
+                  else connectSubscription();
                 },
               },
               '다시 시도',
@@ -234,7 +234,7 @@ export function createHostView(code: string): ViewInstance {
 
   function updateBanner(): void {
     if (!bannerEl) return;
-    bannerEl.hidden = !actionNotice && !actionError && !offlineBanner;
+    bannerEl.hidden = !actionNotice && !actionError && !connectError;
     renderBannerContent();
   }
 
@@ -246,7 +246,7 @@ export function createHostView(code: string): ViewInstance {
       await navigate('#/home');
       return;
     }
-    if (phase !== 'revealed' && joined > 0) {
+    if (phase !== 'revealed' && phase !== 'ended' && joined > 0) {
       const confirmed = await confirmDialog({
         title: '손들기 모드로 계속할까요?',
         body: 'QR 투표를 접고 손들기로 계속하면 지금까지 모인 표는 결과에 반영되지 않아요. 방은 닫기를 시도하고, 연결이 안 되면 24시간 뒤 자동으로 만료돼요.',
@@ -256,64 +256,42 @@ export function createHostView(code: string): ViewInstance {
       });
       if (!confirmed) return;
     }
-    if (adapter && phase !== 'revealed') {
-      void adapter.close(code, hostToken).catch(() => undefined);
-      subscription?.send('closed');
+    if (adapter && (phase === 'open' || phase === 'closed')) {
+      void adapter.close({ code, hostToken }).catch(() => undefined);
     }
     removeHostRecord(code);
+    unsubscribe?.();
+    unsubscribe = null;
     store.setPreferredMode('hands');
     leavingIntentionally = true;
     await navigate(caseHash(caseId));
     announce('손들기 모드로 열었어요.');
   }
 
-  function handleTerminal(error: unknown): void {
+  function handleFatal(error: unknown): void {
     const parsed = parseRoomError(error);
-    terminalError = roomErrorMessage(parsed);
+    fatalError = roomErrorMessage(parsed);
     removeHostRecord(code);
-    clearPoll();
     renderPage();
   }
 
-  async function refresh(isInitial = false): Promise<void> {
-    if (!adapter || destroyed || refreshing || busy !== null) return;
-    if (!isInitial && terminalError) return;
-    refreshing = true;
-    try {
-      const room: PublicRoom = await adapter.getPublicRoom(code);
-      const hadOfflineBanner = offlineBanner;
-      failureCount = 0;
-      offlineBanner = false;
-      initialNetworkError = null;
-      handleRoom(room);
-      if (hadOfflineBanner) updateBanner();
-    } catch (error) {
-      const parsed = parseRoomError(error);
-      if (isTerminalRoomError(parsed)) {
-        refreshing = false;
-        handleTerminal(parsed);
-        return;
-      }
-      failureCount += 1;
-      if (!loaded && isInitial) {
-        initialNetworkError = roomErrorMessage(parsed);
-        renderPage();
-      } else if (failureCount >= 2) {
-        offlineBanner = true;
-        updateBanner();
-      }
-    } finally {
-      refreshing = false;
-      schedulePoll(failureCount >= 2 ? 5000 : 2000);
-    }
+  function isFatalHostError(error: unknown): boolean {
+    const parsed = parseRoomError(error);
+    return (
+      parsed.code === 'ROOM_EXPIRED' ||
+      parsed.code === 'ROOM_NOT_FOUND' ||
+      parsed.code === 'HOST_AUTH_FAILED' ||
+      parsed.code === 'INVALID_INPUT' ||
+      parsed.code === 'ROOM_ENDED'
+    );
   }
 
   function handleRoom(room: PublicRoom): void {
     const previousPhase = phase;
     const previousCase = caseId;
-    const firstLoad = !loaded;
-
+    const firstRoom = !loaded;
     loaded = true;
+    connectError = null;
     phase = room.phase;
     joined = Number.isFinite(room.joined) ? room.joined : 0;
     expectedCount = Number.isFinite(room.expected_count) ? room.expected_count : expectedCount;
@@ -324,42 +302,71 @@ export function createHostView(code: string): ViewInstance {
       persistRecord();
     }
 
-    if (phase === 'revealed') {
-      counts = safeCounts(room.counts);
-    } else {
-      counts = null;
+    counts = phase === 'revealed' ? safeCounts(room.counts) : null;
+    const phaseChanged = previousPhase !== phase || previousCase !== caseId || firstRoom;
+    if (!phaseChanged) {
+      updateJoinedUI();
+      return;
     }
 
-    const phaseChanged = previousPhase !== phase || previousCase !== caseId || firstLoad;
-    if (phaseChanged) {
-      if (previousPhase !== phase || previousCase !== caseId) {
-        actionError = null;
-        retryAction = null;
+    if (previousPhase !== phase || previousCase !== caseId) {
+      actionError = null;
+      retryAction = null;
+    }
+    if (phase === 'revealed') {
+      actionNotice = null;
+      const caseData = getCase(caseId);
+      if (caseData) {
+        store.recordReveal(caseData.id);
+        resultSummary = buildResultSummary(caseData, counts ?? safeCounts(null));
       }
-      if (phase === 'revealed') {
-        actionNotice = null;
-        const caseData = getCase(caseId);
-        if (caseData) {
-          store.recordReveal(caseData.id);
-          resultSummary = buildResultSummary(caseData, counts ?? safeCounts(null));
-        }
-      }
+    }
+    if (phase === 'ended') {
+      actionNotice = null;
+      actionError = null;
+      retryAction = null;
+      resultHidden = false;
+      removeHostRecord(code);
+    }
+
+    renderPage();
+    if (phase === 'revealed' && previousPhase !== 'revealed') announce(resultSummary);
+    if (phase === 'ended' && previousPhase !== 'ended') announce('방이 종료됐어요.');
+  }
+
+  function completeAction(room: PublicRoom): void {
+    busy = null;
+    retryAction = null;
+    if (phase === room.phase && (room.phase === 'ended' || caseId === room.case_id)) {
+      // The real-time snapshot may have rendered while busy; rebuild to release disabled buttons.
       renderPage();
-      if (phase === 'revealed' && previousPhase !== 'revealed') {
-        announce(resultSummary);
-      }
     } else {
-      updateJoinedUI();
+      handleRoom(room);
     }
   }
 
-  function isFatalHostError(error: unknown): boolean {
-    const code = parseRoomError(error).code;
-    return (
-      code === 'ROOM_EXPIRED' ||
-      code === 'ROOM_NOT_FOUND' ||
-      code === 'HOST_AUTH_FAILED' ||
-      code === 'INVALID_INPUT'
+  function connectSubscription(): void {
+    if (destroyed || !adapter) return;
+    unsubscribe?.();
+    unsubscribe = null;
+    connectError = null;
+    renderPage();
+    unsubscribe = adapter.watchPublicRoom(
+      code,
+      (room) => {
+        if (!destroyed) handleRoom(room);
+      },
+      (error) => {
+        if (destroyed) return;
+        const parsed = parseRoomError(error);
+        if (parsed.code === 'ROOM_EXPIRED' || parsed.code === 'ROOM_NOT_FOUND' || parsed.code === 'ROOM_ENDED') {
+          handleFatal(parsed);
+        } else {
+          connectError = roomErrorMessage(parsed);
+          if (loaded) updateBanner();
+          else renderPage();
+        }
+      },
     );
   }
 
@@ -376,18 +383,15 @@ export function createHostView(code: string): ViewInstance {
     actionError = null;
     actionNotice = null;
     retryAction = null;
-    updateBanner();
+    renderPage();
     try {
-      await withRetry(() => adapter!.close(code, hostToken));
-      subscription?.send('closed');
-      busy = null;
-      retryAction = null;
-      await refresh(true);
+      await withRetry(() => adapter!.close({ code, hostToken }));
+      completeAction({ case_id: caseId, phase: 'closed', expected_count: expectedCount, joined, expires_at: new Date(Date.now() + 3_600_000).toISOString() });
       announce('투표를 마감했어요. 결과를 공개할 수 있어요.');
     } catch (error) {
       busy = null;
       if (isFatalHostError(error)) {
-        handleTerminal(error);
+        handleFatal(error);
         return;
       }
       actionError = roomErrorMessage(error);
@@ -412,31 +416,21 @@ export function createHostView(code: string): ViewInstance {
     actionError = null;
     actionNotice = null;
     retryAction = null;
-    updateBanner();
-    const revealBtn = root.querySelector<HTMLButtonElement>('#host-reveal');
-    if (revealBtn) {
-      revealBtn.disabled = true;
-      revealBtn.textContent = '공개하는 중…';
-    }
+    renderPage();
     try {
-      const revealedCounts = safeCounts(await withRetry(() => adapter!.reveal(code, hostToken)));
-      subscription?.send('reveal');
-      busy = null;
-      retryAction = null;
-      counts = revealedCounts;
-      phase = 'revealed';
-      const caseData = getCase(caseId);
-      if (caseData) {
-        store.recordReveal(caseData.id);
-        resultSummary = buildResultSummary(caseData, revealedCounts);
-      }
-      clearPoll();
-      renderPage();
-      announce(resultSummary);
+      const revealed = safeCounts(await withRetry(() => adapter!.reveal({ code, hostToken })));
+      completeAction({
+        case_id: caseId,
+        phase: 'revealed',
+        expected_count: expectedCount,
+        joined,
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        counts: revealed,
+      });
     } catch (error) {
       busy = null;
       if (isFatalHostError(error)) {
-        handleTerminal(error);
+        handleFatal(error);
         return;
       }
       actionError = roomErrorMessage(error);
@@ -450,7 +444,7 @@ export function createHostView(code: string): ViewInstance {
     const used = new Set([...usedCaseIds, caseId]);
     const nextCase = nextUnusedCase(caseId, used);
     if (!nextCase) {
-      actionNotice = '이 방에서 24개 사건을 모두 진행했어요. 새 방을 만들려면 사건 화면에서 QR 투표 열기를 눌러 주세요.';
+      actionNotice = '이 방에서 모든 사건을 진행했어요. 새 방을 만들려면 사건 화면에서 QR 투표 열기를 눌러 주세요.';
       updateBanner();
       return;
     }
@@ -465,27 +459,26 @@ export function createHostView(code: string): ViewInstance {
     actionError = null;
     actionNotice = null;
     retryAction = null;
-    updateBanner();
+    renderPage();
     try {
-      await withRetry(() => adapter!.startCase(code, hostToken, nextCase.id));
+      await withRetry(() => adapter!.startCase({ code, hostToken, caseId: nextCase.id }));
       usedCaseIds = [...new Set([...usedCaseIds, nextCase.id])];
       caseId = nextCase.id;
       persistRecord();
-      phase = 'open';
-      joined = 0;
-      counts = null;
       resultHidden = false;
       qrCollapsed = false;
-      busy = null;
-      retryAction = null;
-      subscription?.send('case-changed');
-      renderPage();
+      completeAction({
+        case_id: nextCase.id,
+        phase: 'open',
+        expected_count: expectedCount,
+        joined: 0,
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      });
       announce(`같은 방에서 ${nextCase.title} 사건을 열었어요.`);
-      schedulePoll();
     } catch (error) {
       busy = null;
       if (isFatalHostError(error)) {
-        handleTerminal(error);
+        handleFatal(error);
         return;
       }
       const parsed = parseRoomError(error);
@@ -505,7 +498,7 @@ export function createHostView(code: string): ViewInstance {
     if (!adapter || busy) return;
     const confirmed = await confirmDialog({
       title: '방을 종료할까요?',
-      body: '방을 종료하면 학생 화면에서 결과도 더 이상 보이지 않아요. 같은 방으로 다시 이어서 진행할 수 없어요.',
+      body: '방을 종료하면 학생 화면에 결과가 더 이상 보이지 않고 “방이 종료됐어요.”로 바뀌어요. 같은 방으로 다시 이어서 진행할 수 없어요.',
       confirmLabel: '방 종료',
       cancelLabel: '취소',
       tone: 'danger',
@@ -515,20 +508,20 @@ export function createHostView(code: string): ViewInstance {
     actionError = null;
     actionNotice = null;
     retryAction = null;
-    updateBanner();
+    renderPage();
     try {
-      await withRetry(() => adapter!.close(code, hostToken));
-      subscription?.send('closed');
-      removeHostRecord(code);
-      leavingIntentionally = true;
-      busy = null;
-      retryAction = null;
-      await navigate('#/home');
-      announce('방을 종료했어요.');
+      await withRetry(() => adapter!.endRoom({ code, hostToken }));
+      completeAction({
+        case_id: caseId,
+        phase: 'ended',
+        expected_count: expectedCount,
+        joined,
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      });
     } catch (error) {
       busy = null;
       if (isFatalHostError(error)) {
-        handleTerminal(error);
+        handleFatal(error);
         return;
       }
       actionError = roomErrorMessage(error);
@@ -562,7 +555,7 @@ export function createHostView(code: string): ViewInstance {
   function buildWaitingPage(caseData: CourtCase): HTMLElement {
     const isClosed = phase === 'closed';
     const revealDisabled = joined < 1 || busy !== null;
-    const closeDisabled = busy !== null;
+    const closeDisabled = busy !== null || isClosed;
 
     const revealButton = h(
       'button',
@@ -581,7 +574,7 @@ export function createHostView(code: string): ViewInstance {
       {
         type: 'button',
         class: 'btn btn--outline',
-        disabled: closeDisabled || isClosed,
+        disabled: closeDisabled,
         onClick: () => void onCloseVotes(),
       },
       isClosed ? '투표 마감됨' : busy === 'close' ? '마감하는 중…' : '투표 마감',
@@ -659,7 +652,7 @@ export function createHostView(code: string): ViewInstance {
       );
     }
 
-    const page = h(
+    return h(
       'div',
       { class: 'host-page' },
       topLine(`방 코드 ${code} · ${caseData.id.toUpperCase()}`),
@@ -701,21 +694,12 @@ export function createHostView(code: string): ViewInstance {
             h('h2', { id: 'host-case-title', class: 'host-case__title', text: caseData.title }),
             h('p', { class: 'host-case__question', text: caseData.question }),
             h('p', { class: 'host-case__situation', text: caseData.situation }),
+            buildCurriculumRow(caseData.id),
             h(
               'div',
               { class: 'host-case__options' },
-              h(
-                'span',
-                { class: 'option-chip option-chip--a' },
-                h('span', { class: 'side-key side-key--a', 'aria-hidden': 'true', text: 'A' }),
-                caseData.options[0].label,
-              ),
-              h(
-                'span',
-                { class: 'option-chip option-chip--b' },
-                h('span', { class: 'side-key side-key--b', 'aria-hidden': 'true', text: 'B' }),
-                caseData.options[1].label,
-              ),
+              h('span', { class: 'option-chip option-chip--a' }, h('span', { class: 'side-key side-key--a', 'aria-hidden': 'true', text: 'A' }), caseData.options[0].label),
+              h('span', { class: 'option-chip option-chip--b' }, h('span', { class: 'side-key side-key--b', 'aria-hidden': 'true', text: 'B' }), caseData.options[1].label),
             ),
           ),
         ),
@@ -744,13 +728,12 @@ export function createHostView(code: string): ViewInstance {
           h(
             'div',
             { class: 'host-stat host-stat--actions' },
-            h('p', { class: 'host-stat__hint', id: 'host-reveal-hint', text: joined < 1 ? '한 명 이상 제출하면 결과를 공개할 수 있어요.' : '준비되면 결과를 공개하세요. 공개 전에는 선택별 집계가 보이지 않아요.' }),
+            h('p', { class: 'host-stat__hint', id: 'host-reveal-hint' }),
             h('div', { class: 'host-stat__buttons' }, closeButton, revealButton),
           ),
         ),
       ),
     );
-    return page;
   }
 
   function buildRevealedPage(caseData: CourtCase): HTMLElement {
@@ -766,16 +749,12 @@ export function createHostView(code: string): ViewInstance {
     placeholderEl.hidden = true;
     argsSection = createArgumentsSection(caseData);
     discussionTimer = createDiscussionTimer(settings.discussSec);
+    flowTimer = createFlowTimer();
     hideButtonEl = h(
       'button',
       { type: 'button', class: 'btn btn--outline', onClick: () => toggleResultHidden() },
       RESULT_HIDE_COPY.hideButton,
     );
-
-    const distributionNote = h('p', {
-      class: 'host-result__note',
-      text: '같은 방에서 다음 사건을 시작하면 같은 QR과 코드를 그대로 써요. 지금 사건의 결과는 학생 화면에서 사라지고, 학생들은 새 사건에 다시 투표할 수 있어요.',
-    });
 
     return h(
       'div',
@@ -794,23 +773,35 @@ export function createHostView(code: string): ViewInstance {
             h('span', { class: 'category-pill', text: CATEGORY_LABELS[caseData.category] }),
             h('span', { class: 'meta-text', text: 'QR 실시간 모드' }),
             h('span', { class: 'meta-text', text: `방 코드 ${code}` }),
+            h('span', { class: 'meta-text', text: AGE_LABELS[caseData.ageBand] }),
           ),
           h('h1', { class: 'result-case-title', id: 'host-title', tabindex: '-1', text: caseData.title }),
           h('p', { class: 'result-case-question', text: caseData.question }),
         ),
-        h(
-          'div',
-          { class: 'result-reveal-wrap' },
-          revealBlockEl,
-          placeholderEl,
-        ),
+        h('div', { class: 'result-reveal-wrap' }, revealBlockEl, placeholderEl),
         argsSection.element,
+        buildTalkFramesSection(),
         buildPromptsSection(caseData, distribution.tally.tag === 'unanimous'),
+        buildReflectionSection(),
+        flowTimer.element,
         discussionTimer.element,
         h(
           'div',
           { class: 'host-result__tools' },
-          hideButtonEl,
+          h(
+            'div',
+            { class: 'host-result__left-tools' },
+            hideButtonEl,
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn--outline',
+                onClick: () => printWorksheet({ caseData }),
+              },
+              '활동지 인쇄',
+            ),
+          ),
           h(
             'div',
             { class: 'host-result__buttons' },
@@ -837,7 +828,50 @@ export function createHostView(code: string): ViewInstance {
             ),
           ),
         ),
-        distributionNote,
+        h('p', {
+          class: 'host-result__note',
+          text: '같은 방에서 다음 사건을 시작하면 같은 QR과 코드를 그대로 써요. 지금 사건의 결과는 학생 화면에서 사라지고, 학생들은 새 사건에 다시 투표할 수 있어요.',
+        }),
+      ),
+    );
+  }
+
+  function buildEndedPage(caseData: CourtCase | null): HTMLElement {
+    return h(
+      'div',
+      { class: 'host-page' },
+      topLine(`방 코드 ${code} · 종료됨`),
+      h(
+        'div',
+        { class: 'message-view' },
+        h('p', { class: 'eyebrow', text: 'QR 실시간 투표' }),
+        h('h1', { id: 'host-title', class: 'message-view__title', tabindex: '-1', text: '방이 종료됐어요.' }),
+        h('p', {
+          class: 'message-view__text',
+          text: caseData
+            ? `‘${caseData.title}’ 방을 닫았어요. 학생 화면에는 “방이 종료됐어요.”가 표시되고, 남은 표는 정리돼요. 같은 사건을 손들기 모드로 다시 진행할 수 있어요.`
+            : '방을 닫았어요. 학생 화면에는 “방이 종료됐어요.”가 표시돼요.',
+        }),
+        h(
+          'div',
+          { class: 'message-view__actions' },
+          caseData
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn--primary btn--lg',
+                  onClick: () => {
+                    store.setPreferredMode('hands');
+                    leavingIntentionally = true;
+                    void navigate(caseHash(caseId));
+                  },
+                },
+                '같은 사건을 손들기로 시작',
+              )
+            : null,
+          h('a', { class: 'btn btn--outline', href: '#/home' }, '홈으로 가기'),
+        ),
       ),
     );
   }
@@ -866,13 +900,7 @@ export function createHostView(code: string): ViewInstance {
           {
             type: 'button',
             class: 'btn btn--primary btn--lg',
-            onClick: () => {
-              initialNetworkError = null;
-              busy = 'load';
-              renderPage();
-              busy = null;
-              void refresh(true);
-            },
+            onClick: () => connectSubscription(),
           },
           '다시 시도',
         ),
@@ -880,11 +908,7 @@ export function createHostView(code: string): ViewInstance {
     }
     if (caseData) {
       actions.push(
-        h(
-          'button',
-          { type: 'button', class: 'btn btn--outline', onClick: () => void fallbackToHands() },
-          '손들기 모드로 계속하기',
-        ),
+        h('button', { type: 'button', class: 'btn btn--outline', onClick: () => void fallbackToHands() }, '손들기 모드로 계속하기'),
       );
     }
     actions.push(h('a', { class: 'btn btn--ghost', href: '#/home' }, '홈으로 가기'));
@@ -914,12 +938,12 @@ export function createHostView(code: string): ViewInstance {
     disposeRefs();
     let page: HTMLElement;
 
-    if (terminalError) {
-      page = buildErrorPage(terminalError, true);
-    } else if (!loaded && initialNetworkError) {
-      page = buildErrorPage(initialNetworkError, false);
+    if (fatalError) {
+      page = buildErrorPage(fatalError, true);
     } else if (!loaded) {
-      page = buildLoadingPage();
+      page = connectError ? buildErrorPage(connectError, false) : buildLoadingPage();
+    } else if (phase === 'ended') {
+      page = buildEndedPage(getCase(caseId) ?? null);
     } else {
       const caseData = getCase(caseId);
       if (!caseData) {
@@ -937,20 +961,14 @@ export function createHostView(code: string): ViewInstance {
     expectedEl = root.querySelector<HTMLElement>('#host-expected');
     revealBtnEl = root.querySelector<HTMLButtonElement>('#host-reveal');
     revealHintEl = root.querySelector<HTMLElement>('#host-reveal-hint');
-    if (bannerEl) {
-      bannerEl.hidden = !actionNotice && !actionError && !offlineBanner;
-      renderBannerContent();
-    }
+    if (bannerEl) updateBanner();
 
     const canvas = root.querySelector<HTMLCanvasElement>('#room-qr');
     if (canvas) {
       void renderQr(canvas, joinUrl).catch(() => {
         const wrap = canvas.closest('.qr-canvas-wrap');
         wrap?.replaceChildren(
-          h('p', {
-            class: 'qr-error',
-            text: 'QR을 만들지 못했어요. 아래 방 코드와 참여 주소를 이용해 주세요.',
-          }),
+          h('p', { class: 'qr-error', text: 'QR을 만들지 못했어요. 아래 방 코드와 참여 주소를 이용해 주세요.' }),
         );
       });
     }
@@ -959,69 +977,40 @@ export function createHostView(code: string): ViewInstance {
     target?.focus({ preventScroll: true });
   }
 
-  function onVisibilityChange(): void {
-    if (document.hidden) {
-      clearPoll();
-      return;
-    }
-    if (!terminalError && (phase === 'open' || phase === 'closed')) void refresh(false);
-  }
-
-  function onOnline(): void {
-    offlineBanner = false;
-    failureCount = 0;
-    if (loaded) {
-      updateBanner();
-      void refresh(false);
-    } else if (initialNetworkError) {
-      initialNetworkError = null;
-      void refresh(true);
-    }
-  }
-
-  function onOffline(): void {
-    offlineBanner = true;
-    updateBanner();
-  }
-
   function guard(): boolean | Promise<boolean> {
-    if (leavingIntentionally || terminalError || !loaded || phase === 'revealed' || busy !== null) {
+    if (leavingIntentionally || destroyed || !loaded || fatalError || phase === 'ended' || busy !== null) {
       return true;
     }
     return confirmDialog({
       title: '방 화면을 나갈까요?',
-      body: '아직 결과를 공개하지 않았어요. 방은 24시간 동안 유지되고 같은 탭의 사건 화면에서 다시 이어갈 수 있지만, 지금 화면은 닫혀요.',
+      body: '방은 24시간 동안 유지되고 같은 탭의 사건 화면에서 다시 이어갈 수 있어요. 지금 화면을 나가면 진행 중인 방을 바로 관리할 수 없어요.',
       confirmLabel: '나가기',
       cancelLabel: '방에 남기',
     });
   }
 
+  function onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (loaded && (phase === 'open' || phase === 'closed') && !destroyed) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  }
+
   async function init(): Promise<void> {
-    busy = 'load';
     renderPage();
     try {
-      const module = await import('../realtime/supabase-room');
+      const module = await import('../realtime/firebase-room');
+      if (destroyed) return;
       adapter = module.roomAdapter;
-      subscription = adapter.subscribeRoom(code, (event) => {
-        if (event !== 'sync') void refresh(false);
-      });
-      busy = null;
-      await refresh(true);
+      connectSubscription();
     } catch (error) {
-      busy = null;
-      if (isTerminalRoomError(error)) {
-        terminalError = roomErrorMessage(error);
-      } else {
-        initialNetworkError = roomErrorMessage(error);
-      }
+      if (destroyed) return;
+      connectError = roomErrorMessage(error);
       renderPage();
     }
   }
 
-  window.addEventListener('online', onOnline);
-  window.addEventListener('offline', onOffline);
-  document.addEventListener('visibilitychange', onVisibilityChange);
-
+  window.addEventListener('beforeunload', onBeforeUnload);
   void init();
 
   return {
@@ -1029,12 +1018,9 @@ export function createHostView(code: string): ViewInstance {
     guard,
     destroy: () => {
       destroyed = true;
-      clearPoll();
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      subscription?.close();
-      subscription = null;
+      unsubscribe?.();
+      unsubscribe = null;
+      window.removeEventListener('beforeunload', onBeforeUnload);
       disposeRefs();
     },
   };

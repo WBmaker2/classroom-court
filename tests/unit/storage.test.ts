@@ -6,10 +6,13 @@ import {
   clearAppStorage,
   createMemoryStorage,
   loadProgress,
+  loadPlaylist,
   loadSettings,
+  normalizePlaylist,
   normalizeProgress,
   normalizeSettings,
   pruneDoneByDate,
+  savePlaylist,
   saveProgress,
   saveSettings,
 } from '../../src/app/storage';
@@ -49,6 +52,33 @@ describe('설정 저장', () => {
       removeItem: () => undefined,
     };
     expect(saveSettings(DEFAULT_SETTINGS, failing)).toBe(false);
+  });
+});
+
+describe('수업 순서 저장', () => {
+  it('빈 순서는 기본값이고 저장하면 키가 생긴다', () => {
+    const storage = createMemoryStorage();
+    expect(loadPlaylist(storage)).toEqual({ ids: [] });
+    expect(savePlaylist({ ids: ['c01', 'c25'] }, storage)).toBe(true);
+    expect(Object.keys(storage.dump())).toEqual([STORAGE_KEYS.playlist]);
+    expect(loadPlaylist(storage)).toEqual({ ids: ['c01', 'c25'] });
+  });
+
+  it('중복·잘못된 ID를 제거하고 최대 12개로 자른다', () => {
+    const raw = {
+      ids: ['c01', 'c01', 'bad', 'c36', ...Array.from({ length: 20 }, (_, i) => `c${String(i + 1).padStart(2, '0')}`)],
+    };
+    const normalized = normalizePlaylist(raw);
+    expect(normalized.ids.length).toBe(12);
+    expect(new Set(normalized.ids).size).toBe(12);
+    expect(normalized.ids).not.toContain('bad');
+    expect(normalizePlaylist('nope')).toEqual({ ids: [] });
+  });
+
+  it('빈 순서를 저장하면 키를 지운다', () => {
+    const storage = createMemoryStorage({ [STORAGE_KEYS.playlist]: '{"ids":["c01"]}' });
+    savePlaylist({ ids: [] }, storage);
+    expect(storage.getItem(STORAGE_KEYS.playlist)).toBeNull();
   });
 });
 

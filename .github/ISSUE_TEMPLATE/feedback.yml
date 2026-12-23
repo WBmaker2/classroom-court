@@ -1,0 +1,42 @@
+name: 의견 보내기
+description: 교실 재판소 개선 의견, 오류 제보, 수업 활용 사례를 남겨 주세요. 학생 이름·학교명·개인정보는 적지 마세요.
+title: "[의견] "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        의견을 보내 주셔서 감사합니다.
+        **학생 이름, 학교명, 실제 사건, 연락처 등 개인정보는 적지 마세요.** 교실 재판소는 학생 개인 정보를 수집하지 않습니다.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 의견 종류
+      options:
+        - 수업 활용 사례
+        - 개선 아이디어
+        - 오류 제보
+        - 콘텐츠(사건 카드) 의견
+        - 기타
+    validations:
+      required: true
+  - type: textarea
+    id: body
+    attributes:
+      label: 내용
+      description: 어떤 상황에서 무엇이 불편했는지, 어떻게 바뀌면 좋을지 적어 주세요. 학생 정보는 빼 주세요.
+      placeholder: 예) 6학년 도덕 도입에서 손들기 모드로 사용했습니다. 결과 화면에서 ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 사용 환경 (선택)
+      placeholder: 예) Chrome 최신, 1080p 프로젝터, iPad
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 개인정보 확인
+      options:
+        - label: 학생 이름·학교명·연락처 등 개인정보를 적지 않았습니다.
+          required: true

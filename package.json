@@ -8,8 +8,11 @@
     "dev": "vite",
     "validate:cases": "tsx scripts/validate-cases.mjs",
     "typecheck": "tsc --noEmit",
+    "typecheck:functions": "npm --prefix functions run typecheck",
     "test": "vitest run",
+    "test:functions": "npm --prefix functions test",
     "test:watch": "vitest",
+    "test:firebase": "node scripts/test-firebase-emulator.mjs",
     "pretest:e2e": "npm run build",
     "test:e2e": "playwright test",
     "prebuild": "npm run validate:cases",
@@ -19,7 +22,7 @@
     "check": "npm run validate:cases && npm run typecheck && npm run test && npm run build && npm run check:bundle"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.57.4",
+    "firebase": "^13.5.1",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {

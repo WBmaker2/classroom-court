@@ -3,11 +3,15 @@ import type { Progress, Settings, VoteMode } from '../domain/types';
 import {
   DEFAULT_PROGRESS,
   DEFAULT_SETTINGS,
+  EMPTY_PLAYLIST,
+  PLAYLIST_MAX,
   clearAppStorage,
   getLocalStorage,
+  loadPlaylist,
   loadProgress,
   loadSettings,
   pruneDoneByDate,
+  savePlaylist,
   saveProgress,
   saveSettings,
 } from './storage';
@@ -23,6 +27,7 @@ function cloneProgress(progress: Progress): Progress {
 class AppStore {
   private settings: Settings = { ...DEFAULT_SETTINGS };
   private progress: Progress = cloneProgress(DEFAULT_PROGRESS);
+  private playlist: string[] = [...EMPTY_PLAYLIST.ids];
   private preferredMode: VoteMode = 'hands';
   private countedCaseIds = new Set<string>();
   private countedDate = '';
@@ -32,6 +37,7 @@ class AppStore {
   init(): void {
     this.settings = loadSettings();
     this.progress = loadProgress();
+    this.playlist = [...loadPlaylist().ids];
     this.mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.mediaQuery.addEventListener('change', () => this.applyDisplaySettings());
     this.applyDisplaySettings();
@@ -65,6 +71,21 @@ class AppStore {
 
   setPreferredMode(mode: VoteMode): void {
     this.preferredMode = mode;
+  }
+
+  getPlaylist(): string[] {
+    return [...this.playlist];
+  }
+
+  setPlaylist(ids: string[]): void {
+    const unique: string[] = [];
+    for (const id of ids) {
+      if (typeof id === 'string' && !unique.includes(id)) unique.push(id);
+    }
+    this.playlist = unique.slice(0, PLAYLIST_MAX);
+    const saved = savePlaylist({ ids: this.playlist }, getLocalStorage());
+    this.noteStorageFailure(saved);
+    window.dispatchEvent(new CustomEvent('cc:playlist-changed'));
   }
 
   getPreferredMode(): VoteMode {
@@ -121,12 +142,14 @@ class AppStore {
     })());
     this.settings = { ...DEFAULT_SETTINGS };
     this.progress = cloneProgress(DEFAULT_PROGRESS);
+    this.playlist = [...EMPTY_PLAYLIST.ids];
     this.preferredMode = 'hands';
     this.countedCaseIds.clear();
     this.countedDate = '';
     this.applyDisplaySettings();
     window.dispatchEvent(new CustomEvent('cc:settings-changed'));
     window.dispatchEvent(new CustomEvent('cc:progress-changed'));
+    window.dispatchEvent(new CustomEvent('cc:playlist-changed'));
   }
 
   private persistProgress(): void {

@@ -8,15 +8,15 @@ import {
   roomErrorMessage,
   type CourtRoomAdapter,
   type PublicRoom,
-  type RoomSubscription,
+  type RoomErrorCode,
 } from '../realtime/room';
-import {
-  ensureJoinRecord,
-  formatAnonNo,
-  saveJoinRecord,
-} from '../realtime/session';
+import { ensureJoinRecord, formatAnonNo, saveJoinRecord } from '../realtime/session';
 import { createArgumentsSection, type ArgumentsSection } from './arguments';
 import { iconEl } from './icons';
+import {
+  buildReflectionSection,
+  buildTalkFramesSection,
+} from './lesson-extras';
 import {
   buildDistributionSection,
   buildPromptsSection,
@@ -34,11 +34,6 @@ function safeCounts(value: Counts | null | undefined): Counts {
   };
 }
 
-function isStudentTerminal(error: unknown): boolean {
-  const code = parseRoomError(error).code;
-  return code === 'ROOM_EXPIRED' || code === 'ROOM_NOT_FOUND' || code === 'INVALID_INPUT';
-}
-
 function choiceLabel(caseData: CourtCase, choice: Choice): string {
   if (choice === 'a') return `A, ${caseData.options[0].label}`;
   if (choice === 'b') return `B, ${caseData.options[1].label}`;
@@ -47,54 +42,41 @@ function choiceLabel(caseData: CourtCase, choice: Choice): string {
 
 export function createJoinView(code: string): ViewInstance {
   const root = h('div', { class: 'view join-view' });
-  const record = ensureJoinRecord(code);
-  const voterId = record.voterId;
-  const anonNo = record.anonNo;
+  const attachedRecord = ensureJoinRecord(code);
+  const voterId = attachedRecord.voterId;
+  const anonNo = attachedRecord.anonNo;
   const anonLabel = `익명 ${formatAnonNo(anonNo)}`;
-  let submittedCaseIds = [...record.submittedCaseIds];
-  const revealedCaseIds = new Set<string>();
+  let submittedCaseIds = [...attachedRecord.submittedCaseIds];
+  let recordExpiresAt = attachedRecord.expiresAt;
 
   document.title = `${anonLabel} 참여 · 교실 재판소`;
 
   let adapter: CourtRoomAdapter | null = null;
-  let subscription: RoomSubscription | null = null;
+  let unsubscribe: (() => void) | null = null;
   let loaded = false;
   let room: PublicRoom | null = null;
   let terminalError: string | null = null;
-  let initialError: string | null = null;
+  let terminalCode: RoomErrorCode | null = null;
+  let connectError: string | null = null;
   let submitError: string | null = null;
   let submitting = false;
-  let offlineBanner = false;
-  let failureCount = 0;
-  let refreshing = false;
   let destroyed = false;
-  let pollTimer: number | null = null;
   let argsSection: ArgumentsSection | null = null;
 
   function persistRecord(): void {
-    saveJoinRecord(code, { voterId, anonNo, submittedCaseIds: [...submittedCaseIds] });
+    saveJoinRecord(code, {
+      voterId,
+      anonNo,
+      submittedCaseIds: [...submittedCaseIds],
+      expiresAt: recordExpiresAt,
+    });
   }
 
   function viewKind(value: PublicRoom): string {
     if (value.phase === 'open') {
       return `open:${value.case_id}:${submittedCaseIds.includes(value.case_id) ? 'submitted' : 'card'}`;
     }
-    if (value.phase === 'closed' && revealedCaseIds.has(value.case_id)) {
-      return `ended:${value.case_id}`;
-    }
     return `${value.phase}:${value.case_id}`;
-  }
-
-  function schedulePoll(delay = 3000): void {
-    if (pollTimer !== null) {
-      window.clearTimeout(pollTimer);
-      pollTimer = null;
-    }
-    if (destroyed || document.hidden || !loaded || terminalError || submitting) return;
-    pollTimer = window.setTimeout(() => {
-      pollTimer = null;
-      void refresh(false);
-    }, delay);
   }
 
   function updateJoinCountsUI(): void {
@@ -105,20 +87,6 @@ export function createJoinView(code: string): ViewInstance {
     if (expected) expected.textContent = String(room.expected_count);
   }
 
-  function updateBanner(): void {
-    const banner = root.querySelector<HTMLElement>('#join-banner');
-    if (!banner) return;
-    if (!offlineBanner) {
-      banner.hidden = true;
-      banner.replaceChildren();
-      return;
-    }
-    banner.hidden = false;
-    banner.replaceChildren(
-      h('div', { class: 'banner banner--error', role: 'status' }, '연결이 불안정해요. 다시 시도할게요.'),
-    );
-  }
-
   function renderPage(focusTarget = '#join-title'): void {
     if (destroyed) return;
     argsSection?.destroy();
@@ -126,9 +94,9 @@ export function createJoinView(code: string): ViewInstance {
 
     let content: HTMLElement;
     if (terminalError) {
-      content = buildErrorState(terminalError, true);
-    } else if (!loaded && initialError) {
-      content = buildErrorState(initialError, false);
+      content = buildTerminalState(terminalCode, terminalError);
+    } else if (!loaded && connectError) {
+      content = buildConnectError();
     } else if (!loaded || !room) {
       content = buildLoadingState();
     } else {
@@ -136,7 +104,6 @@ export function createJoinView(code: string): ViewInstance {
     }
 
     root.replaceChildren(content);
-    updateBanner();
     const target = root.querySelector<HTMLElement>(focusTarget) ?? root.querySelector<HTMLElement>('#join-title');
     target?.focus({ preventScroll: true });
   }
@@ -156,7 +123,13 @@ export function createJoinView(code: string): ViewInstance {
   }
 
   function pageWrap(...children: Child[]): HTMLElement {
-    return h('div', { class: 'join-page' }, joinHeader(), h('div', { id: 'join-banner', class: 'join-banner', hidden: true }), ...children);
+    return h(
+      'div',
+      { class: 'join-page' },
+      joinHeader(),
+      h('div', { id: 'join-banner', class: 'join-banner', hidden: true }),
+      ...children,
+    );
   }
 
   function buildLoadingState(): HTMLElement {
@@ -170,27 +143,39 @@ export function createJoinView(code: string): ViewInstance {
     );
   }
 
-  function buildErrorState(message: string, terminal: boolean): HTMLElement {
+  function buildConnectError(): HTMLElement {
     return pageWrap(
       h(
         'div',
         { class: 'message-view message-view--compact' },
-        h('p', { class: 'eyebrow', text: terminal ? '참여할 수 없어요' : '연결 문제' }),
-        h('h1', { id: 'join-title', class: 'message-view__title', tabindex: '-1', text: message }),
-        h('p', {
-          class: 'message-view__text',
-          text: terminal
-            ? '선생님께 알려 주세요. 방은 만든 뒤 24시간이 지나면 자동으로 닫혀요.'
-            : '인터넷 연결을 확인하고 다시 시도해 주세요. 계속되지 않으면 선생님께 알려 주세요.',
-        }),
+        h('p', { class: 'eyebrow', text: '연결 문제' }),
+        h('h1', { id: 'join-title', class: 'message-view__title', tabindex: '-1', text: connectError ?? '연결이 불안정해요.' }),
+        h('p', { class: 'message-view__text', text: '인터넷 연결을 확인하고 다시 시도해 주세요. 계속되지 않으면 선생님께 알려 주세요.' }),
         h(
           'div',
           { class: 'message-view__actions' },
-          terminal
-            ? null
-            : h('button', { type: 'button', class: 'btn btn--primary btn--lg', onClick: () => void initAdapterAndLoad() }, '다시 시도'),
+          h('button', { type: 'button', class: 'btn btn--primary btn--lg', onClick: () => connectSubscription() }, '다시 시도'),
           h('a', { class: 'btn btn--ghost', href: '#/home' }, '홈으로 가기'),
         ),
+      ),
+    );
+  }
+
+  function buildTerminalState(terminal: RoomErrorCode | null, message: string): HTMLElement {
+    const ended = terminal === 'ROOM_ENDED';
+    return pageWrap(
+      h(
+        'div',
+        { class: 'message-view message-view--compact' },
+        h('p', { class: 'eyebrow', text: ended ? '방 종료' : '참여할 수 없어요' }),
+        h('h1', { id: 'join-title', class: 'message-view__title', tabindex: '-1', text: ended ? '방이 종료됐어요.' : message }),
+        h('p', {
+          class: 'message-view__text',
+          text: ended
+            ? '선생님이 방을 닫았어요. 결과 공개까지 마친 방이에요. 궁금한 점은 선생님께 물어보세요.'
+            : '선생님께 알려 주세요. 방은 만든 뒤 24시간이 지나면 자동으로 닫혀요.',
+        }),
+        h('div', { class: 'message-view__actions' }, h('a', { class: 'btn btn--ghost', href: '#/home' }, '홈으로 가기')),
       ),
     );
   }
@@ -205,12 +190,12 @@ export function createJoinView(code: string): ViewInstance {
     );
   }
 
-  function countLine(compact = false): HTMLElement {
+  function countLine(): HTMLElement {
     const currentJoined = room?.joined ?? 0;
     const currentExpected = room?.expected_count ?? 30;
     return h(
       'div',
-      { class: `join-count${compact ? ' join-count--compact' : ''}`, 'aria-live': 'polite', 'aria-atomic': 'true' },
+      { class: 'join-count', 'aria-live': 'polite', 'aria-atomic': 'true' },
       h('span', { class: 'join-count__label', text: '참여 인원' }),
       h(
         'strong',
@@ -246,7 +231,7 @@ export function createJoinView(code: string): ViewInstance {
 
     try {
       const result = await withRetry(
-        () => adapter!.submitVote(code, caseIdAtSubmit, voterId, choice),
+        () => adapter!.submitVote({ code, caseId: caseIdAtSubmit, voterId, choice }),
         {
           delayMs: 3000,
           onRetry: () => {
@@ -257,24 +242,23 @@ export function createJoinView(code: string): ViewInstance {
       if (!submittedCaseIds.includes(caseIdAtSubmit)) submittedCaseIds.push(caseIdAtSubmit);
       persistRecord();
       submitting = false;
-      if (room) {
-        room = { ...room, joined: Math.max(room.joined, result.joined) };
-      }
+      if (room) room = { ...room, joined: Math.max(room.joined, result.joined) };
       renderPage();
       announce('제출 완료! 결과는 선생님이 공개해요.');
-      schedulePoll(1500);
     } catch (error) {
       submitting = false;
       const parsed = parseRoomError(error);
       if (
         parsed.code === 'ROOM_CLOSED' ||
         parsed.code === 'ROOM_REVEALED' ||
-        parsed.code === 'ROOM_EXPIRED' ||
+        parsed.code === 'ROOM_ENDED' ||
         parsed.code === 'CASE_MISMATCH' ||
+        parsed.code === 'ROOM_EXPIRED' ||
         parsed.code === 'ROOM_NOT_FOUND'
       ) {
         submitError = null;
-        await refresh(true);
+        if (statusEl) statusEl.textContent = '방 상태를 다시 확인하는 중…';
+        await resyncState();
         return;
       }
       submitError = roomErrorMessage(parsed);
@@ -284,8 +268,28 @@ export function createJoinView(code: string): ViewInstance {
         button.disabled = false;
       });
       announce(submitError);
-      schedulePoll();
     }
+  }
+
+  async function resyncState(): Promise<void> {
+    if (!adapter || destroyed) return;
+    try {
+      const next = await adapter.getPublicRoom(code);
+      handleRoom(next);
+    } catch (error) {
+      const parsed = parseRoomError(error);
+      if (parsed.code === 'ROOM_EXPIRED' || parsed.code === 'ROOM_NOT_FOUND' || parsed.code === 'ROOM_ENDED') {
+        showTerminal(parsed.code, roomErrorMessage(parsed));
+      }
+    }
+  }
+
+  function showTerminal(codeValue: RoomErrorCode, message: string): void {
+    terminalCode = codeValue;
+    terminalError = message;
+    loaded = false;
+    room = null;
+    renderPage();
   }
 
   function buildVoteCard(caseData: CourtCase): HTMLElement {
@@ -293,25 +297,30 @@ export function createJoinView(code: string): ViewInstance {
     const caseIdAtSubmit = caseData.id;
 
     const addChoice = (choice: Choice, label: string, sub?: string): void => {
-      const button = h(
-        'button',
-        {
-          type: 'button',
-          class: `join-choice join-choice--${choice}`,
-          'aria-label': choiceLabel(caseData, choice),
-          onClick: () => void submitVote(choice, caseIdAtSubmit),
-        },
-        h('span', { class: `join-choice__band choice-band--${choice}`, 'aria-hidden': 'true' }),
-        h('span', { class: 'join-choice__key', 'aria-hidden': 'true', text: choice === 'a' ? 'A' : choice === 'b' ? 'B' : '보류' }),
+      choices.append(
         h(
-          'span',
-          { class: 'join-choice__text' },
-          h('span', { class: 'join-choice__label', text: label }),
-          sub ? h('span', { class: 'join-choice__sub', text: sub }) : null,
+          'button',
+          {
+            type: 'button',
+            class: `join-choice join-choice--${choice}`,
+            'aria-label': choiceLabel(caseData, choice),
+            onClick: () => void submitVote(choice, caseIdAtSubmit),
+          },
+          h('span', { class: `join-choice__band choice-band--${choice}`, 'aria-hidden': 'true' }),
+          h('span', {
+            class: 'join-choice__key',
+            'aria-hidden': 'true',
+            text: choice === 'a' ? 'A' : choice === 'b' ? 'B' : '보류',
+          }),
+          h(
+            'span',
+            { class: 'join-choice__text' },
+            h('span', { class: 'join-choice__label', text: label }),
+            sub ? h('span', { class: 'join-choice__sub', text: sub }) : null,
+          ),
+          iconEl('arrowRight', 20, 'join-choice__arrow'),
         ),
-        iconEl('arrowRight', 20, 'join-choice__arrow'),
       );
-      choices.append(button);
     };
 
     addChoice('a', caseData.options[0].label);
@@ -335,7 +344,7 @@ export function createJoinView(code: string): ViewInstance {
       h('p', { id: 'join-submit-error', class: 'join-error', role: 'alert' }),
       h('p', {
         class: 'join-hint',
-        text: '제출하면 끝! 결과는 선생님이 공개해요. 한 번 제출한 선택은 바꿀 수 없어요.',
+        text: '제출하면 끝! 결과는 선생님이 공개해요. 제출한 선택은 바꿀 수 없어요.',
       }),
     );
   }
@@ -345,11 +354,7 @@ export function createJoinView(code: string): ViewInstance {
       'article',
       { class: 'join-card join-card--submitted', 'aria-labelledby': 'join-title' },
       metaRow(caseData),
-      h(
-        'div',
-        { class: 'submitted-mark', 'aria-hidden': 'true' },
-        iconEl('check', 26),
-      ),
+      h('div', { class: 'submitted-mark', 'aria-hidden': 'true' }, iconEl('check', 26)),
       h('h1', { id: 'join-title', class: 'join-card__title join-card__title--submitted', tabindex: '-1', text: '제출 완료!' }),
       h('p', { class: 'join-card__case-name', text: caseData.title }),
       h('p', { class: 'join-card__submitted-copy', text: '결과는 선생님이 공개해요. 공개되면 이 화면에 결과와 양쪽 논거가 함께 나타나요.' }),
@@ -367,29 +372,14 @@ export function createJoinView(code: string): ViewInstance {
       h('p', { class: 'join-card__case-name', text: caseData.title }),
       h('p', {
         class: 'join-card__submitted-copy',
-        text: '결과를 기다려 주세요. 선생님이 결과를 공개하면 이 화면에 바로 나타나요. 방이 이미 종료되었다면 선생님께 확인해 주세요.',
+        text: '결과를 기다려 주세요. 선생님이 결과를 공개하면 이 화면에 바로 나타나요.',
       }),
       countLine(),
     );
   }
 
-  function buildEndedCard(caseData: CourtCase): HTMLElement {
-    return h(
-      'article',
-      { class: 'join-card join-card--waiting', 'aria-labelledby': 'join-title' },
-      metaRow(caseData),
-      h('h1', { id: 'join-title', class: 'join-card__title', tabindex: '-1', text: '방이 종료됐어요.' }),
-      h('p', { class: 'join-card__case-name', text: caseData.title }),
-      h('p', {
-        class: 'join-card__submitted-copy',
-        text: '선생님이 방을 닫았어요. 결과 공개까지 마친 방이에요. 궁금한 점은 선생님께 물어보세요.',
-      }),
-    );
-  }
-
   function buildResultView(caseData: CourtCase, current: PublicRoom): HTMLElement {
-    const counts = safeCounts(current.counts);
-    const distribution = buildDistributionSection(caseData, counts);
+    const distribution = buildDistributionSection(caseData, safeCounts(current.counts));
     argsSection = createArgumentsSection(caseData);
 
     return h(
@@ -411,7 +401,9 @@ export function createJoinView(code: string): ViewInstance {
       distribution.element,
       buildTagMessage(distribution.tally),
       argsSection.element,
+      buildTalkFramesSection(),
       buildPromptsSection(caseData, distribution.tally.tag === 'unanimous'),
+      buildReflectionSection(),
       h('p', {
         class: 'join-result__foot',
         text: '결과는 선생님이 공개했어요. 선생님이 다음 사건을 열면 이 화면이 새 사건으로 바뀌어요.',
@@ -420,6 +412,9 @@ export function createJoinView(code: string): ViewInstance {
   }
 
   function buildContent(current: PublicRoom): HTMLElement {
+    if (current.phase === 'ended') {
+      return buildTerminalState('ROOM_ENDED', roomErrorMessage('ROOM_ENDED'));
+    }
     const caseData = getCase(current.case_id);
     if (!caseData) {
       return pageWrap(
@@ -435,8 +430,6 @@ export function createJoinView(code: string): ViewInstance {
     let content: HTMLElement;
     if (current.phase === 'revealed') {
       content = buildResultView(caseData, current);
-    } else if (current.phase === 'closed' && revealedCaseIds.has(current.case_id)) {
-      content = buildEndedCard(caseData);
     } else if (current.phase === 'closed') {
       content = buildClosedCard(caseData);
     } else if (submittedCaseIds.includes(current.case_id)) {
@@ -444,148 +437,94 @@ export function createJoinView(code: string): ViewInstance {
     } else {
       content = buildVoteCard(caseData);
     }
-
     return pageWrap(content);
   }
 
   function handleRoom(next: PublicRoom): void {
-    const hadRoom = loaded && room !== null;
-    const previousKind = room ? viewKind(room) : null;
-    const previousCaseId = room?.case_id ?? null;
+    const previousRoom = room;
+    const previousKind = previousRoom ? viewKind(previousRoom) : null;
     loaded = true;
+    connectError = null;
     room = next;
-    if (next.phase === 'revealed') revealedCaseIds.add(next.case_id);
     const nextKind = viewKind(next);
 
-    if (!hadRoom || previousKind !== nextKind) {
+    if (!previousKind || previousKind !== nextKind) {
       submitError = null;
       renderPage();
-      if (hadRoom && next.phase === 'revealed') {
+      if (previousRoom) {
         const caseData = getCase(next.case_id);
-        if (caseData) {
-          announce(`결과가 공개됐어요. ${buildResultSummary(caseData, safeCounts(next.counts))}`);
-        } else {
-          announce('결과가 공개됐어요.');
+        if (next.phase === 'revealed' && previousRoom.phase !== 'revealed') {
+          if (caseData) announce(`결과가 공개됐어요. ${buildResultSummary(caseData, safeCounts(next.counts))}`);
+          else announce('결과가 공개됐어요.');
+        } else if (next.phase === 'ended') {
+          announce('방이 종료됐어요.');
+        } else if (next.phase === 'open' && previousRoom.case_id !== next.case_id) {
+          announce('새 사건이 열렸어요.');
         }
-      } else if (hadRoom && previousCaseId !== next.case_id) {
-        announce('새 사건이 열렸어요.');
       }
     } else {
       updateJoinCountsUI();
     }
   }
 
-  async function refresh(isInitial = false): Promise<void> {
-    if (!adapter || destroyed || refreshing || submitting || terminalError) return;
-    refreshing = true;
-    try {
-      const next = await adapter.getPublicRoom(code);
-      const hadOfflineBanner = offlineBanner;
-      failureCount = 0;
-      offlineBanner = false;
-      initialError = null;
-      handleRoom(next);
-      if (hadOfflineBanner) updateBanner();
-    } catch (error) {
-      const parsed = parseRoomError(error);
-      if (isStudentTerminal(parsed)) {
-        terminalError = roomErrorMessage(parsed);
-        argsSection?.destroy();
-        argsSection = null;
-        renderPage();
-        refreshing = false;
-        schedulePoll();
-        return;
-      }
-      failureCount += 1;
-      if (!loaded) {
-        initialError = roomErrorMessage(parsed);
-        renderPage();
-      } else if (failureCount >= 2) {
-        offlineBanner = true;
-        updateBanner();
-      }
-    } finally {
-      refreshing = false;
-      schedulePoll(failureCount >= 2 ? 6000 : 3000);
-    }
-    void isInitial;
+  function connectSubscription(): void {
+    if (destroyed || !adapter) return;
+    unsubscribe?.();
+    unsubscribe = null;
+    connectError = null;
+    terminalError = null;
+    terminalCode = null;
+    renderPage();
+    unsubscribe = adapter.watchPublicRoom(
+      code,
+      (next) => {
+        if (!destroyed) handleRoom(next);
+      },
+      (error) => {
+        if (destroyed) return;
+        const parsed = parseRoomError(error);
+        if (
+          parsed.code === 'ROOM_EXPIRED' ||
+          parsed.code === 'ROOM_NOT_FOUND' ||
+          parsed.code === 'ROOM_ENDED'
+        ) {
+          showTerminal(parsed.code, roomErrorMessage(parsed));
+        } else if (loaded) {
+          connectError = roomErrorMessage(parsed);
+          announce(connectError);
+        } else {
+          connectError = roomErrorMessage(parsed);
+          renderPage();
+        }
+      },
+    );
   }
 
-  async function initAdapterAndLoad(): Promise<void> {
-    if (destroyed) return;
-    initialError = null;
-    terminalError = null;
-    loaded = false;
-    room = null;
+  async function init(): Promise<void> {
     renderPage();
     try {
-      if (!adapter) {
-        const module = await import('../realtime/supabase-room');
-        adapter = module.roomAdapter;
-      }
-      if (!subscription) {
-        subscription = adapter.subscribeRoom(code, () => {
-          if (!submitting) void refresh(false);
-        });
-      }
-      await refresh(true);
+      const module = await import('../realtime/firebase-room');
+      if (destroyed) return;
+      adapter = module.roomAdapter;
+      connectSubscription();
     } catch (error) {
-      const parsed = parseRoomError(error);
-      initialError = roomErrorMessage(parsed);
+      if (destroyed) return;
+      connectError = roomErrorMessage(parseRoomError(error));
       renderPage();
     }
   }
 
-  function onVisibilityChange(): void {
-    if (document.hidden) {
-      if (pollTimer !== null) {
-        window.clearTimeout(pollTimer);
-        pollTimer = null;
-      }
-      return;
-    }
-    if (loaded && !terminalError) void refresh(false);
-  }
-
-  function onOnline(): void {
-    offlineBanner = false;
-    failureCount = 0;
-    updateBanner();
-    if (loaded && !terminalError) {
-      void refresh(false);
-    } else if (!loaded && initialError) {
-      void initAdapterAndLoad();
-    }
-  }
-
-  function onOffline(): void {
-    offlineBanner = true;
-    updateBanner();
-  }
-
-  window.addEventListener('online', onOnline);
-  window.addEventListener('offline', onOffline);
-  document.addEventListener('visibilitychange', onVisibilityChange);
-
-  renderPage();
-  void initAdapterAndLoad();
+  void init();
 
   return {
     element: root,
     destroy: () => {
       destroyed = true;
-      if (pollTimer !== null) {
-        window.clearTimeout(pollTimer);
-        pollTimer = null;
-      }
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      subscription?.close();
-      subscription = null;
+      unsubscribe?.();
+      unsubscribe = null;
       argsSection?.destroy();
       argsSection = null;
+      if (submitting) submitting = false;
     },
   };
 }
