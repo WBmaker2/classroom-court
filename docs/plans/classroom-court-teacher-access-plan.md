@@ -189,4 +189,4 @@
   - 배포 후 Firestore App Check를 `ENFORCED`로 전환했습니다. Functions Callable은 `court_createRoom`을 App Check 토큰 없이 호출하면 HTTP 401로 차단됨을 확인했습니다.
 - **배포 후 남은 확인**
   - 실배포 URL에서 실제 Google 계정(`ketarou85@gmail.com` 또는 등록 교사)으로 로그인해 Firestore 읽기·관리자 페이지·교사 승인 흐름을 한 번 확인해 주세요. (Google 계정 비밀번호·2단계 인증이 필요해 자동화하지 않았습니다.)
-  - 실제 교실 다중 기기에서 QR 참여·공개·다음 사건·종료를 점검하고, Cloud Billing 예산 알림을 설정하는 것을 권장합니다.
+  - 실제 교실 다중 기기에서 QR 참여·공개·다음 사건·종료를 점검해 주세요. Cloud Billing 예산 알림은 이 프로젝트만 집계하는 월 10,000원(실제 지출 50%·90%·100%, 예상 지출 100%)으로 설정되어 있습니다.

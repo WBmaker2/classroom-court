@@ -95,7 +95,7 @@ firebase emulators:exec --only firestore,functions,auth --project demo-classroom
 5. `npm run build`로 정적 앱을 빌드해 배포합니다. GitHub Actions 배포 빌드는 저장소 변수(공개 Firebase 웹 설정·App Check 사이트 키·`VITE_ENABLE_QR=true`)를 환경 변수로 받아 Firebase 로그인·QR이 켜진 빌드를 만듭니다. 값이 없으면 로그인·QR이 꺼진 기본 빌드가 됩니다.
 
 - App Check는 Callable에 자동 적용되고, Functions 에뮬레이터에서만 해제됩니다. Firestore App Check는 먼저 모니터링 모드로 확인한 뒤 시행 모드로 전환하세요. 운영 프로젝트(`classroom-court-wbmaker2`)는 `firestore.googleapis.com` 서비스가 `ENFORCED`로 설정되어 있습니다.
-- Functions·Scheduler는 Blaze 요금제가 필요합니다. 예산 알림과 `maxInstances` 제한이 코드에 들어 있습니다.
+- Functions·Scheduler는 Blaze 요금제가 필요합니다. `maxInstances` 제한이 코드에 들어 있고, 운영 프로젝트에는 이 프로젝트만 집계하는 월 10,000원 Cloud Billing 예산 알림(실제 지출 50%·90%·100%, 예상 지출 100%)이 설정되어 있습니다.
 - 24시간 만료 정리(`cleanupExpiredRooms`)는 매시간 실행되며, `pg_cron` 같은 별도 DB 확장은 필요 없습니다.
 - Google 로그인 승인 도메인에는 `wbmaker2.github.io`, `localhost`, Firebase 기본 도메인이 포함되어 있습니다. 다른 도메인에서 운영하려면 Firebase Auth 승인 도메인에 추가하세요.
 
