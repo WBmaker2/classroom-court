@@ -58,7 +58,7 @@ firebase emulators:exec --only firestore,functions,auth --project demo-classroom
 ```
 
 - 규칙(공개 문서 단건 읽기·목록/쓰기/비공개·교사/권한 요청 경로 차단), 방 생성, 투표 idempotent·동시 제출, 호스트 토큰 검증, 마감·공개·다음 사건·종료, 만료 차단을 검사합니다.
-- 교사 인증: 비로그인·미등록 계정의 방 생성/호스트 조작 거부, 등록 교사·관리자 허용, Google(에뮬레이터) 계정의 사용 권한 요청 생성·재요청·승인·거절·권한 삭제 후 차단, 관리자만 교사 목록·요청 읽기/쓰기 규칙을 검사합니다(151개 검증).
+- 교사 인증: 비로그인·미등록 계정의 방 생성/호스트 조작 거부, 등록 교사·관리자 허용, Google(에뮬레이터) 계정의 사용 권한 요청 생성·재요청·승인·거절·권한 삭제 후 차단, 관리자만 교사 목록·요청 읽기/쓰기 규칙을 검사합니다. 호스트 전용 참여 인원 카운터(`publicCounts`) 분리·만료 차단도 검사합니다(179개 검증).
 - 사건 카드만 따로 검사하려면 `npm run validate:cases`를 실행합니다.
 - 배포 환경에 따라 `BASE_PATH=/저장소이름/`을 주면 하위 경로에서도 자산·PWA 범위가 맞춰집니다.
 
@@ -79,12 +79,13 @@ firebase emulators:exec --only firestore,functions,auth --project demo-classroom
 
 백엔드는 **Cloud Firestore + Cloud Functions v2 + App Check + Cloud Scheduler**를 사용합니다. 자세한 설계는 [`docs/plans/classroom-court-firebase-backend-plan.md`](docs/plans/classroom-court-firebase-backend-plan.md)에 있습니다.
 
-- 클라이언트는 비공개 `rooms`·`votes`에 접근하지 못하고, 공개 상태 문서 `publicRooms/{code}`만 실시간 구독합니다.
-- 방 상태는 `open → closed → revealed → ended`이며, 공개 전에는 선택별 집계가 문서에도 화면에도 없습니다.
+- 클라이언트는 비공개 `rooms`·`votes`에 접근하지 못하고, 공개 상태 문서 `publicRooms/{code}`(단계·결과)와 호스트 전용 `publicCounts/{code}`(참여 인원)만 실시간 구독합니다. 학생 화면은 `publicRooms`만 구독해 투표 중 추가 읽기가 없습니다.
+- 방 상태는 `open → closed → revealed → ended`이며, 공개 전에는 선택별 집계가 문서에도 화면에도 없습니다. `joined`는 단계 전환 때 `publicRooms`에, 투표 중에는 호스트 전용 `publicCounts`에만 기록합니다.
 - 교사 토큰은 `sessionStorage` 또는 선택적 “이 기기에 방 관리 권한 저장(24시간)” 시 `localStorage`에만 둡니다. 서버에는 salt+SHA-256 해시만 저장합니다.
 - 학생 익명 기록은 방 코드별로 24시간만 `localStorage`에 두어 탭을 닫았다 열어도 같은 기기로 다시 투표하지 못하게 합니다. 선택지 값은 저장하지 않습니다.
-- 24시간이 지나면 공개 문서 접근과 모든 Callable이 차단되고, 예약 함수가 문서·표를 정리합니다.
-- 운영 프로젝트의 App Check는 웹 앱에 reCAPTCHA Enterprise 사이트 키가 등록되어 있고, Functions는 Callable에서 App Check를 강제합니다. Firestore도 App Check를 강제(`ENFORCED`)합니다. 로컬 에뮬레이터에서는 App Check를 초기화하지 않습니다.
+- 24시간이 지나면 공개 문서 접근과 모든 Callable이 즉시 차단되고, 예약 함수가 6시간마다 만료 문서와 표를 정리합니다.
+- 운영 프로젝트의 App Check는 웹 앱에 reCAPTCHA Enterprise 사이트 키가 등록되어 있고, Functions는 Callable에서 App Check를 강제합니다. Firestore도 App Check를 강제(`ENFORCED`)합니다. 토큰 TTL은 24시간(86400초)이며, 로컬 에뮬레이터에서는 App Check를 초기화하지 않습니다.
+- **비용 최적화**: 투표마다 학생 전체 리스너를 깨우던 구조를 호스트 전용 카운터로 분리해 투표 구간 읽기를 크게 줄였습니다. TTL 유료 삭제는 쓰지 않고 무료 범위의 배치 삭제로 정리하며, 정리 함수는 6시간마다 실행됩니다. Functions는 `maxInstances` 5·scale-to-zero를 유지합니다. 자세한 분석은 [`docs/plans/classroom-court-cost-optimization-plan.md`](docs/plans/classroom-court-cost-optimization-plan.md)에 있습니다.
 
 ### 실제 Firebase 프로젝트에 연결하기
 
@@ -96,7 +97,7 @@ firebase emulators:exec --only firestore,functions,auth --project demo-classroom
 
 - App Check는 Callable에 자동 적용되고, Functions 에뮬레이터에서만 해제됩니다. Firestore App Check는 먼저 모니터링 모드로 확인한 뒤 시행 모드로 전환하세요. 운영 프로젝트(`classroom-court-wbmaker2`)는 `firestore.googleapis.com` 서비스가 `ENFORCED`로 설정되어 있습니다.
 - Functions·Scheduler는 Blaze 요금제가 필요합니다. `maxInstances` 제한이 코드에 들어 있고, 운영 프로젝트에는 이 프로젝트만 집계하는 월 10,000원 Cloud Billing 예산 알림(실제 지출 50%·90%·100%, 예상 지출 100%)이 설정되어 있습니다.
-- 24시간 만료 정리(`cleanupExpiredRooms`)는 매시간 실행되며, `pg_cron` 같은 별도 DB 확장은 필요 없습니다.
+- 24시간 만료 정리(`cleanupExpiredRooms`)는 6시간마다(`0 */6 * * *`) 실행되며, `pg_cron` 같은 별도 DB 확장은 필요 없습니다. TTL 삭제는 무료 삭제 할당량이 없어 사용하지 않습니다.
 - Google 로그인 승인 도메인에는 `wbmaker2.github.io`, `localhost`, Firebase 기본 도메인이 포함되어 있습니다. 다른 도메인에서 운영하려면 Firebase Auth 승인 도메인에 추가하세요.
 
 ## 구조
@@ -108,7 +109,7 @@ src/
 ├── domain/     # 집계·사건 카드·릴레이·타이머·진행 템플릿·교사 권한·문구 (순수 함수)
 ├── data/       # 36개 사건 카드, 카탈로그, 교과 메타, 수업 코스, 말틀, 업데이트 내역
 ├── ui/         # 홈, 사건 카드, 모드별 화면, 결과, 논거, 타이머, 활동지, 방·참여, 로그인·권한·관리자 화면
-├── realtime/   # Firebase 공통 초기화·App Check, Firebase 어댑터, QR, 재시도, 익명 기기·교사 세션 저장, 방 오류 매핑
+├── realtime/   # Firebase 공통 초기화·App Check, Firebase 어댑터(공개 상태·호스트 카운터 분리), QR, 재시도, 익명 기기·교사 세션 저장, 방 오류 매핑
 └── styles/     # Swiss editorial 스타일, 인쇄용 활동지 스타일, 로그인·관리자 스타일
 functions/      # Firebase Functions v2 (Callable 7 + 예약 정리 1), 순수 로직·테스트
 firestore.rules # Firestore 보안 규칙 (publicRooms 단건 읽기, 교사/요청 경로, 관리자 규칙)

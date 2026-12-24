@@ -86,6 +86,12 @@ async function getPublic(code) {
   return snap.data();
 }
 
+async function getPublicCounts(code) {
+  const snap = await getDoc(doc(db, 'publicCounts', code));
+  check(snap.exists(), `publicCounts/${code} 문서가 있어야 함`);
+  return snap.data();
+}
+
 const uuid = () => crypto.randomUUID();
 
 async function adminCreateAuthUser({ email, password, displayName }) {
@@ -137,8 +143,12 @@ async function run() {
   // -----------------------------------------------------------------------
   const missingPublic = await getDoc(doc(db, 'publicRooms', 'ABC234'));
   check(!missingPublic.exists(), '없는 공개 문서는 exists=false로 반환');
+  const missingCounts = await getDoc(doc(db, 'publicCounts', 'ABC234'));
+  check(!missingCounts.exists(), '없는 카운터 문서는 exists=false로 반환');
   await expectFailure(() => getDocs(collection(db, 'publicRooms')), 'PERMISSION', '공개 문서 목록 조회 금지');
+  await expectFailure(() => getDocs(collection(db, 'publicCounts')), 'PERMISSION', '카운터 문서 목록 조회 금지');
   await expectFailure(() => setDoc(doc(db, 'publicRooms', 'ABC234'), { phase: 'revealed' }), 'PERMISSION', '공개 문서 클라이언트 쓰기 금지');
+  await expectFailure(() => setDoc(doc(db, 'publicCounts', 'ABC234'), { joined: 99 }), 'PERMISSION', '카운터 문서 클라이언트 쓰기 금지');
   await expectFailure(() => getDoc(doc(db, 'rooms', 'ABC234')), 'PERMISSION', '비공개 방 문서 읽기 금지');
   await expectFailure(() => getDoc(doc(db, 'teachers', TEACHER_EMAIL)), 'PERMISSION', '비로그인 교사 문서 읽기 금지');
   await expectFailure(() => getDocs(collection(db, 'teachers')), 'PERMISSION', '비로그인 교사 목록 조회 금지');
@@ -294,6 +304,7 @@ async function run() {
   same(pub.expectedCount, 3, '예상 인원 저장');
   check(!('counts' in pub), '공개 전 counts 필드 없음');
   check(!('hostTokenHash' in pub) && !('hostTokenSalt' in pub), '공개 문서에 호스트 비밀 없음');
+  same((await getPublicCounts(code)).joined, 0, '초기 카운터 0');
 
   await expectFailure(() => getDoc(doc(db, 'rooms', code)), 'PERMISSION', '비공개 방 문서 읽기 금지');
   await expectFailure(
@@ -309,6 +320,8 @@ async function run() {
   await signOutUser();
   const r1 = await call('court_submitVote', { code, caseId: 'c25', voterId: voters[0], choice: 'a' });
   same(r1.joined, 1, '비로그인 학생 첫 표 joined=1');
+  same((await getPublicCounts(code)).joined, 1, '호스트 카운터 joined=1');
+  same((await getPublic(code)).joined, 0, 'open 중 공개 상태 문서는 투표마다 갱신하지 않음');
   await signInAs(TEACHER_EMAIL, TEACHER_PASSWORD);
   const dup = await call('court_submitVote', { code, caseId: 'c25', voterId: voters[0], choice: 'b' });
   same(dup.joined, 1, '같은 voterId 재시도는 joined 불변');
@@ -339,7 +352,8 @@ async function run() {
   await call('court_submitVote', { code, caseId: 'c25', voterId: voters[1], choice: 'a' });
   await call('court_submitVote', { code, caseId: 'c25', voterId: voters[2], choice: 'b' });
   pub = await getPublic(code);
-  same(pub.joined, 4, '동시 제출 뒤 총 4명(중복 1건 무시)');
+  same(pub.joined, 0, '투표 중 공개 상태 문서 joined는 그대로');
+  same((await getPublicCounts(code)).joined, 4, '동시 제출 뒤 카운터 총 4명(중복 1건 무시)');
   check(!('counts' in pub), 'open 상태 공개 문서에 counts 없음');
 
   // -----------------------------------------------------------------------
@@ -359,6 +373,8 @@ async function run() {
   same(await call('court_close', { code, hostToken: HOST_TOKEN }), { phase: 'closed' }, 'close idempotent');
   pub = await getPublic(code);
   same(pub.phase, 'closed', '공개 문서 closed');
+  same(pub.joined, 4, '마감 스냅샷에 최종 참여 4명 기록');
+  same((await getPublicCounts(code)).joined, 4, '마감 뒤 카운터 4');
   check(!('counts' in pub), 'closed 공개 문서 counts 없음');
 
   await expectFailure(
@@ -376,6 +392,7 @@ async function run() {
   same(revealed.counts, { a: 2, b: 2, abstain: 0 }, '공개 집계 A2 B2 보류0');
   pub = await getPublic(code);
   same(pub.phase, 'revealed', '공개 문서 revealed');
+  same(pub.joined, 4, '공개 문서 참여 4명');
   same(pub.counts, { a: 2, b: 2, abstain: 0 }, '공개 문서 counts 일치');
 
   same(await call('court_reveal', { code, hostToken: HOST_TOKEN }), { counts: { a: 2, b: 2, abstain: 0 } }, 'reveal idempotent');
@@ -405,6 +422,7 @@ async function run() {
   same(pub.caseId, 'c26', '공개 문서 새 사건');
   same(pub.phase, 'open', '새 사건 open');
   same(pub.joined, 0, '새 사건 참여 0');
+  same((await getPublicCounts(code)).joined, 0, '새 사건 카운터 0으로 초기화');
   check(!('counts' in pub), '새 사건 counts 삭제');
 
   same(
@@ -412,6 +430,7 @@ async function run() {
     1,
     '이전 투표자도 새 사건에는 투표 가능',
   );
+  same((await getPublicCounts(code)).joined, 1, 'c26 카운터 1');
   await expectFailure(
     () => call('court_startCase', { code, hostToken: HOST_TOKEN, caseId: 'c25' }),
     'CASE_ALREADY_USED',
@@ -421,6 +440,7 @@ async function run() {
   pub = await getPublic(code);
   same(pub.caseId, 'c27', 'c27 사건 열림');
   same(pub.joined, 0, 'c27 참여 0');
+  same((await getPublicCounts(code)).joined, 0, 'c27 카운터 0');
 
   // 0표 공개 금지
   await expectFailure(() => call('court_reveal', { code, hostToken: HOST_TOKEN }), 'NO_VOTES', '0표 공개 금지');
@@ -452,8 +472,9 @@ async function run() {
   const second = await call('court_createRoom', { caseId: 'c28', expectedCount: 24, hostToken: secondHostToken });
   const secondCode = second.code;
   await call('court_submitVote', { code: secondCode, caseId: 'c28', voterId: uuid(), choice: 'a' });
+  same((await getPublicCounts(secondCode)).joined, 1, '만료 전 카운터 1');
   const expiredAt = new Date(Date.now() - 60_000).toISOString();
-  for (const collectionName of ['rooms', 'publicRooms']) {
+  for (const collectionName of ['rooms', 'publicRooms', 'publicCounts']) {
     const docUrl = `${FIRESTORE_ADMIN}/${collectionName}/${secondCode}?updateMask.fieldPaths=expiresAt`;
     const patch = await fetch(docUrl, {
       method: 'PATCH',
@@ -466,6 +487,11 @@ async function run() {
     () => getPublic(secondCode),
     'PERMISSION',
     '만료된 공개 문서 규칙 차단',
+  );
+  await expectFailure(
+    () => getDoc(doc(db, 'publicCounts', secondCode)),
+    'PERMISSION',
+    '만료된 카운터 문서 규칙 차단',
   );
   await expectFailure(
     () => call('court_close', { code: secondCode, hostToken: secondHostToken }),

@@ -127,6 +127,68 @@ function watchPublicRoom(
   };
 }
 
+function watchPublicCount(
+  code: string,
+  onJoined: (joined: number) => void,
+  onError: (error: RoomError) => void,
+): () => void {
+  let closed = false;
+  let unsubscribe: (() => void) | null = null;
+  try {
+    const ref = doc(getBundle().db, 'publicCounts', code);
+    unsubscribe = onSnapshot(
+      ref,
+      (snapshot) => {
+        if (closed) return;
+        if (!snapshot.exists()) {
+          onJoined(0);
+          return;
+        }
+        const data = snapshot.data() as Record<string, unknown>;
+        const expiresAt = Date.parse(toIsoString(data.expiresAt));
+        if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+          onError(new RoomError('ROOM_EXPIRED'));
+          return;
+        }
+        const joined = Number(data.joined ?? 0);
+        onJoined(Number.isFinite(joined) && joined >= 0 ? Math.floor(joined) : 0);
+      },
+      (error) => {
+        if (closed) return;
+        const rawCode = (error as { code?: string }).code;
+        if (rawCode === 'permission-denied') {
+          onError(new RoomError('ROOM_EXPIRED'));
+          return;
+        }
+        onError(parseRoomError(error));
+      },
+    );
+  } catch (error) {
+    onError(parseRoomError(error));
+    return () => undefined;
+  }
+  return () => {
+    closed = true;
+    unsubscribe?.();
+  };
+}
+
+async function getPublicCount(code: string): Promise<number> {
+  try {
+    const snapshot = await getDoc(doc(getBundle().db, 'publicCounts', code));
+    if (!snapshot.exists()) return 0;
+    const data = snapshot.data() as Record<string, unknown>;
+    const expiresAt = Date.parse(toIsoString(data.expiresAt));
+    if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return 0;
+    const joined = Number(data.joined ?? 0);
+    return Number.isFinite(joined) && joined >= 0 ? Math.floor(joined) : 0;
+  } catch (error) {
+    const rawCode = (error as { code?: string }).code;
+    if (rawCode === 'permission-denied') return 0;
+    throw parseRoomError(error);
+  }
+}
+
 async function getPublicRoom(code: string): Promise<PublicRoom> {
   try {
     const snapshot = await getDoc(doc(getBundle().db, 'publicRooms', code));
@@ -158,7 +220,11 @@ export const firebaseRoomAdapter: CourtRoomAdapter = {
 
   watchPublicRoom,
 
+  watchPublicCount,
+
   getPublicRoom,
+
+  getPublicCount,
 
   async submitVote({ code, caseId, voterId, choice }: { code: string; caseId: string; voterId: string; choice: Choice }) {
     const result = await callFunction<{ joined?: unknown }>('court_submitVote', {

@@ -90,6 +90,9 @@ export function createHostView(code: string): ViewInstance {
 
   let adapter: CourtRoomAdapter | null = null;
   let unsubscribe: (() => void) | null = null;
+  let unsubscribeCount: (() => void) | null = null;
+  let liveJoined: number | null = null;
+  let liveJoinedCase: string | null = null;
   let loaded = false;
   let phase: RoomPhase | null = null;
   let joined = 0;
@@ -271,8 +274,21 @@ export function createHostView(code: string): ViewInstance {
   function handleFatal(error: unknown): void {
     const parsed = parseRoomError(error);
     fatalError = roomErrorMessage(parsed);
+    unsubscribeCount?.();
+    unsubscribeCount = null;
     removeHostRecord(code);
     renderPage();
+  }
+
+  function handleJoinedCount(count: number): void {
+    if (destroyed) return;
+    const next = Number.isFinite(count) && count >= 0 ? Math.floor(count) : 0;
+    liveJoined = next;
+    liveJoinedCase = loaded ? caseId : null;
+    if (loaded && phase === 'open' && liveJoinedCase === caseId && joined !== next) {
+      joined = next;
+      updateJoinedUI();
+    }
   }
 
   function isFatalHostError(error: unknown): boolean {
@@ -295,7 +311,21 @@ export function createHostView(code: string): ViewInstance {
     loaded = true;
     connectError = null;
     phase = room.phase;
-    joined = Number.isFinite(room.joined) ? room.joined : 0;
+    if (!firstRoom && previousCase && room.case_id !== previousCase) {
+      liveJoined = null;
+      liveJoinedCase = null;
+    }
+    const snapshotJoined = Number.isFinite(room.joined) ? room.joined : 0;
+    if (
+      phase === 'open' &&
+      liveJoined !== null &&
+      (liveJoinedCase === room.case_id || liveJoinedCase === null)
+    ) {
+      joined = liveJoined;
+      liveJoinedCase = room.case_id;
+    } else {
+      joined = snapshotJoined;
+    }
     expectedCount = Number.isFinite(room.expected_count) ? room.expected_count : expectedCount;
 
     if (room.case_id && room.case_id !== caseId) {
@@ -351,6 +381,8 @@ export function createHostView(code: string): ViewInstance {
     if (destroyed || !adapter) return;
     unsubscribe?.();
     unsubscribe = null;
+    unsubscribeCount?.();
+    unsubscribeCount = null;
     connectError = null;
     renderPage();
     unsubscribe = adapter.watchPublicRoom(
@@ -369,6 +401,14 @@ export function createHostView(code: string): ViewInstance {
           else renderPage();
         }
       },
+    );
+    // 호스트만 구독하는 초경량 카운터. 오류는 publicRooms 구독이 처리한다.
+    unsubscribeCount = adapter.watchPublicCount(
+      code,
+      (count) => {
+        if (!destroyed) handleJoinedCount(count);
+      },
+      () => undefined,
     );
   }
 
@@ -1022,6 +1062,8 @@ export function createHostView(code: string): ViewInstance {
       destroyed = true;
       unsubscribe?.();
       unsubscribe = null;
+      unsubscribeCount?.();
+      unsubscribeCount = null;
       window.removeEventListener('beforeunload', onBeforeUnload);
       disposeRefs();
     },

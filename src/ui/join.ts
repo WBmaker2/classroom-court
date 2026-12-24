@@ -61,6 +61,7 @@ export function createJoinView(code: string): ViewInstance {
   let submitError: string | null = null;
   let submitting = false;
   let destroyed = false;
+  let joinedFetchCase: string | null = null;
   let argsSection: ArgumentsSection | null = null;
 
   function persistRecord(): void {
@@ -242,6 +243,7 @@ export function createJoinView(code: string): ViewInstance {
       if (!submittedCaseIds.includes(caseIdAtSubmit)) submittedCaseIds.push(caseIdAtSubmit);
       persistRecord();
       submitting = false;
+      joinedFetchCase = caseIdAtSubmit;
       if (room) room = { ...room, joined: Math.max(room.joined, result.joined) };
       renderPage();
       announce('제출 완료! 결과는 선생님이 공개해요.');
@@ -281,6 +283,23 @@ export function createJoinView(code: string): ViewInstance {
       if (parsed.code === 'ROOM_EXPIRED' || parsed.code === 'ROOM_NOT_FOUND' || parsed.code === 'ROOM_ENDED') {
         showTerminal(parsed.code, roomErrorMessage(parsed));
       }
+    }
+  }
+
+  /** 이미 제출한 학생이 화면을 다시 열었을 때만 참여 인원을 1회 조회한다(실시간 리스너 비용 제거). */
+  async function refreshJoinedOnce(caseIdValue: string): Promise<void> {
+    if (!adapter || destroyed || joinedFetchCase === caseIdValue) return;
+    joinedFetchCase = caseIdValue;
+    try {
+      const count = await adapter.getPublicCount(code);
+      if (destroyed || !room || room.phase !== 'open' || room.case_id !== caseIdValue) return;
+      const next = Math.max(room.joined, count);
+      if (next !== room.joined) {
+        room = { ...room, joined: next };
+        updateJoinCountsUI();
+      }
+    } catch {
+      if (joinedFetchCase === caseIdValue) joinedFetchCase = null;
     }
   }
 
@@ -464,6 +483,9 @@ export function createJoinView(code: string): ViewInstance {
       }
     } else {
       updateJoinCountsUI();
+    }
+    if (next.phase === 'open' && submittedCaseIds.includes(next.case_id)) {
+      void refreshJoinedOnce(next.case_id);
     }
   }
 

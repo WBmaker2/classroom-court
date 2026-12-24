@@ -136,4 +136,4 @@
 
 > 2026-12-24 검증 기록: `npm run check`(36개 카드 검증, 타입 검사, 단위 테스트 77개, 빌드, 번들 예산 68.4KB/200KB) 통과. Functions 타입 검사·단위 테스트 5개·빌드 통과. Firebase 에뮬레이터 통합 테스트 96개 통과. 기본 빌드 `connect-src 'none'`, Firebase 청크 미포함, 선캐시 17개. Firebase 빌드 CSP에 Firestore·Functions·App Check 출처 포함. ego-browser로 홈·수업 코스·플레이리스트·사건 카드·2차 투표/비교·진행 템플릿·활동지·발표 모드·읽어주기·QR 방 생성/참여/공개/다음 사건/종료를 확인했습니다(에뮬레이터 포함).
 >
-> 2026-12-24 후속: 교사 Google 로그인·관리자 페이지·사용 권한 요청을 추가하고 실제 Firebase 프로젝트(`classroom-court-wbmaker2`, Blaze·App Check·Functions·규칙)와 GitHub Pages에 배포했습니다. 이후 단위 테스트 82개, Functions 단위 테스트 6개, 에뮬레이터 통합 테스트 151개 검증으로 늘었습니다. 상세는 [`classroom-court-teacher-access-plan.md`](classroom-court-teacher-access-plan.md)에 있습니다. 교사 파일럿·콘텐츠 교사 검토는 여전히 수동 항목입니다.
+> 2026-12-24 후속: 교사 Google 로그인·관리자 페이지·사용 권한 요청을 추가하고 실제 Firebase 프로젝트(`classroom-court-wbmaker2`, Blaze·App Check·Functions·규칙)와 GitHub Pages에 배포했습니다. 이후 단위 테스트 82개, Functions 단위 테스트 6개, 에뮬레이터 통합 테스트 151개(비용 최적화 후 179개) 검증으로 늘었습니다. 상세는 [`classroom-court-teacher-access-plan.md`](classroom-court-teacher-access-plan.md), [`classroom-court-cost-optimization-plan.md`](classroom-court-cost-optimization-plan.md)에 있습니다. 교사 파일럿·콘텐츠 교사 검토는 여전히 수동 항목입니다.

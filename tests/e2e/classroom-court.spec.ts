@@ -45,7 +45,7 @@ test.describe('교실 재판소 Phase 1', () => {
     const updatesDialog = page.getByRole('dialog', { name: '업데이트 내역' });
     await expect(updatesDialog).toBeVisible();
     await expect(updatesDialog.getByText('2026년 12월 23일')).toBeVisible();
-    await expect(updatesDialog.locator('.timeline__entries li')).toHaveCount(13);
+    await expect(updatesDialog.locator('.timeline__entries li')).toHaveCount(14);
     await page.keyboard.press('Escape');
     await expect(updatesDialog).toHaveCount(0);
     await expect(page.getByRole('button', { name: '업데이트 내역' })).toBeFocused();

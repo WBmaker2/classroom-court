@@ -20,6 +20,12 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    // 호스트 화면과 제출 후 1회 조회만 쓰는 참여 인원 카운터. 학생 전체 리스너를 깨우지 않는다.
+    match /publicCounts/{code} {
+      allow get: if resource == null || resource.data.expiresAt > request.time;
+      allow list, create, update, delete: if false;
+    }
+
     // 관리자가 등록한 교사 명단. 본인은 자기 등록 여부만 확인할 수 있다.
     match /teachers/{email} {
       allow get: if isAdmin() || (isSignedIn() && emailLower() == email);

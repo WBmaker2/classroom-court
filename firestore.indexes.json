@@ -1,11 +1,4 @@
 {
   "indexes": [],
-  "fieldOverrides": [
-    {
-      "collectionGroup": "publicRooms",
-      "fieldPath": "expiresAt",
-      "indexes": [],
-      "ttl": true
-    }
-  ]
+  "fieldOverrides": []
 }

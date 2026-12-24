@@ -17,14 +17,16 @@
 ## 0. 구현 현황 (2026-12-24)
 
 > 2026-12-24 후속: 교사 Google 로그인·관리자 페이지·사용 권한 요청을 추가하고 실제 프로젝트(`classroom-court-wbmaker2`)에 배포했다. 교사 계정에만 Firebase Authentication을 사용하고 학생은 계정을 만들지 않는다. 상세는 `docs/plans/classroom-court-teacher-access-plan.md`.
+>
+> 2026-12-24 비용 최적화: 호스트 전용 참여 인원 문서 `publicCounts/{code}`를 분리해 투표마다 학생 리스너가 읽지 않게 했고, TTL 유료 삭제를 없애고 정리 함수를 6시간마다 실행하며, App Check 토큰 TTL을 24시간으로 늘렸다. 상세는 `docs/plans/classroom-court-cost-optimization-plan.md`.
 
 - `functions/src/index.ts`·`functions/src/core.ts`: Callable 7개(`court_requestAccess` 포함)와 `cleanupExpiredRooms` 구현. `enforceAppCheck`는 프로덕션에서 켜고 Functions 에뮬레이터에서 자동 해제한다. 방 생성·호스트 조작 Callable은 교사·관리자만 허용하고, `court_submitVote`는 학생 익명 제출을 위해 로그인 없이 허용한다.
-- `firestore.rules`: `publicRooms/{code}` 단건 `get`(없는 문서 포함, 만료 전), 본인/관리자 `teachers/{email}` 규칙, 관리자 전용 `accessRequests/{uid}` 읽기·승인/거절 외 모든 클라이언트 접근 차단.
-- `firebase.json`(Functions·Firestore·Auth Google 로그인·에뮬레이터), `firestore.indexes.json`(`publicRooms.expiresAt` TTL), `.firebaserc`(운영 기본 프로젝트 `classroom-court-wbmaker2`, 에뮬레이터 테스트는 `--project demo-classroom-court` 명시).
-- 클라이언트: `src/realtime/firebase-app.ts`(앱·Firestore·Functions·App Check 공통 초기화), `src/realtime/firebase-room.ts`와 `firebase-room` 동적 청크, `src/auth/auth-service.ts`(교사 로그인·권한·관리자, 동적 청크), `room-panel.ts`·`join.ts`는 `onSnapshot` 구독. Supabase 코드·마이그레이션·의존성 제거.
+- `firestore.rules`: `publicRooms/{code}`·`publicCounts/{code}` 단건 `get`(없는 문서 포함, 만료 전), 본인/관리자 `teachers/{email}` 규칙, 관리자 전용 `accessRequests/{uid}` 읽기·승인/거절 외 모든 클라이언트 접근 차단.
+- `firebase.json`(Functions·Firestore·Auth Google 로그인·에뮬레이터), `firestore.indexes.json`(복합 인덱스·TTL override 없음), `.firebaserc`(운영 기본 프로젝트 `classroom-court-wbmaker2`, 에뮬레이터 테스트는 `--project demo-classroom-court` 명시).
+- 클라이언트: `src/realtime/firebase-app.ts`(앱·Firestore·Functions·App Check 공통 초기화), `src/realtime/firebase-room.ts`와 `firebase-room` 동적 청크, `src/auth/auth-service.ts`(교사 로그인·권한·관리자, 동적 청크), `room-panel.ts`는 `publicRooms`+`publicCounts` 구독, `join.ts`는 `publicRooms` 구독+제출 후 1회 카운터 조회. Supabase 코드·마이그레이션·의존성 제거.
 - 익명 기기 기록은 방 코드별 24시간 보관, 교사 방 기록은 기본 `sessionStorage` + 생성 시 체크한 경우에만 `localStorage` 24시간 보관.
-- Firebase 에뮬레이터 통합 테스트 `scripts/test-firebase-emulator.mjs` 151개 검증 통과: 규칙(공개·교사·권한 요청), 비로그인/미등록 거부, 관리자 승인·거절·삭제, 투표·중복·동시 제출, 호스트 토큰, 마감, 공개, 다음 사건, 종료, 만료 차단.
-- 운영 배포: `classroom-court-wbmaker2`에 Cloud Billing(Blaze)·Firestore(`asia-northeast3`)·Google 로그인·reCAPTCHA Enterprise App Check 사이트 키·Functions 8개·규칙·색인을 배포하고 컨테이너 정리 정책(7일)을 설정했다. Firestore App Check는 `ENFORCED`로 전환했다.
+- Firebase 에뮬레이터 통합 테스트 `scripts/test-firebase-emulator.mjs` 179개 검증 통과: 규칙(공개·카운터·교사·권한 요청), 비로그인/미등록 거부, 관리자 승인·거절·삭제, 투표·중복·동시 제출·카운터 분리, 호스트 토큰, 마감, 공개, 다음 사건, 종료, 만료 차단.
+- 운영 배포: `classroom-court-wbmaker2`에 Cloud Billing(Blaze)·Firestore(`asia-northeast3`)·Google 로그인·reCAPTCHA Enterprise App Check 사이트 키·Functions 8개·규칙·색인을 배포하고 컨테이너 정리 정책(7일)을 설정했다. Firestore App Check는 `ENFORCED`로 전환했고 App Check 토큰 TTL은 `86400s`, 정리 스케줄은 `0 */6 * * *`다. TTL 정책은 해제했다.
 - Cloud Billing 예산 알림: `classroom-court-wbmaker2` 프로젝트만 집계하는 월 10,000원(KRW) 예산. 실제 지출 50%·90%·100%, 예상 지출 100% 기준이며 기본 수신자는 결제 계정 관리자·사용자다.
 - 남은 운영 확인: 실제 교실 다중 기기 점검, 실제 Google 계정 로그인 후 관리자 흐름 최종 확인.
 
@@ -50,7 +52,7 @@
 | Supabase RLS·RPC 권한을 SQL로 직접 관리 | Callable 함수만 쓰기 가능, Firestore 규칙으로 공개 문서 1개만 `get` 허용 |
 | 호스트 토큰 해시를 bcrypt로 비교 | 무작위 128비트 토큰을 salt+SHA-256으로 해시해 저장, 상수 시간 비교 |
 | `expected_count` 2~30, 방 코드 32문자 6자리 | 동일하게 유지 |
-| 24시간 뒤 정리 함수 | 만료 시각 즉시 차단 + 매시간 Cloud Scheduler 정리 + `endRoom` 즉시 표 정리 |
+| 24시간 뒤 정리 함수 | 만료 시각 즉시 차단 + 6시간마다 Cloud Scheduler 정리 + `endRoom` 즉시 표 정리 |
 
 ---
 
@@ -58,7 +60,7 @@
 
 ### 2.1 범위
 
-- Firestore 데이터 모델·보안 규칙·인덱스·TTL 보조 정책
+- Firestore 데이터 모델·보안 규칙·인덱스 (TTL 보조 정책은 무료 삭제 할당량 미적용으로 사용하지 않음)
 - Callable Functions 6개와 예약 정리 함수 1개
 - Firebase JS SDK 기반 `FirebaseRoomAdapter`와 실시간 구독 어댑터
 - 교사 방 화면·학생 참여 화면의 실시간 상태 연동, 오류·폴백 처리
@@ -92,7 +94,7 @@
    │                                  ▲
    └─ Firestore onSnapshot(doc(publicRooms/{code})) ─┘
                                       │
-                         [Cloud Scheduler — 매시간]
+                         [Cloud Scheduler — 6시간마다]
                          cleanupExpiredRooms()
 ```
 
@@ -102,7 +104,7 @@
 | --- | --- | --- |
 | Cloud Firestore (Native) | 예 | 트랜잭션으로 "한 사람 1표"와 집계·공개 상태를 원자적으로 처리. 단일 문서 실시간 구독이 단순하고 폴링이 필요 없다 |
 | Cloud Functions v2 (Callable) | 예 | 권한·집계·호스트 토큰 검증은 클라이언트에 맡길 수 없다. Firestore Admin SDK는 규칙을 우회하므로 비공개 문서를 안전하게 다룬다 |
-| Cloud Scheduler (`onSchedule`) | 예 | 만료 방과 하위 표를 매시간 정리 |
+| Cloud Scheduler (`onSchedule`) | 예 | 만료 방과 하위 표를 6시간마다 정리 |
 | App Check (reCAPTCHA Enterprise) | 예 | 로그인 없는 Callable·공개 문서 읽기의 자동화 악용을 줄인다 |
 | Firebase JS SDK (App, Firestore, Functions, App Check) | 예 | QR 화면에서만 동적 import해 초기 번들에서 분리 |
 | Firebase Authentication | 아니오 | 계정을 만들지 않는다. 기기당 익명 UUID는 기존처럼 `sessionStorage`에만 둔다 |
@@ -224,7 +226,7 @@ type PublicRoom = {
 ### 4.5 인덱스·TTL
 
 - 복합 인덱스는 기본적으로 필요 없다. `cleanupExpiredRooms`가 `rooms.where('expiresAt', '<=', now).limit(50)`을 쓰므로 `expiresAt` 단일 필드 인덱스(자동)만 있으면 된다.
-- 보조 안전장치로 `publicRooms.expiresAt`에 Firestore **TTL 정책**을 설정할 수 있다. 다만 TTL 삭제는 보장 시각이 아니라 eventual이므로, 만료 차단과 실제 삭제의 주 수단은 Callable 검사와 `onSchedule` 정리 함수다.
+- TTL 정책은 사용하지 않는다. Firestore TTL 삭제는 무료 삭제 할당량(20,000회/일)이 적용되지 않고 별도 요금이 발생한다. 만료 차단은 Callable·규칙의 `expiresAt` 검사로 즉시 적용하고, 실제 삭제는 `cleanupExpiredRooms` 배치 삭제(무료 삭제 범위)와 `endRoom` 즉시 삭제로 처리한다.
 - 하위 컬렉션(`votes`)은 상위 문서 삭제로 자동 삭제되지 않으므로 정리 함수가 반드시 일괄 삭제한다.
 
 ---
@@ -248,7 +250,7 @@ type PublicRoom = {
 | `court_reveal` | 교사 | `code`, `hostToken` | `{ counts }` | 호스트 검증. `open`/`closed` → `revealed`, `stats[caseId]`의 a/b/abstain을 공개 문서 `counts`에 기록. 이미 `revealed`면 같은 counts 반환(idempotent). `joined < 1`이면 `NO_VOTES`. `ended`는 `ROOM_ENDED` |
 | `court_startCase` | 교사 | `code`, `hostToken`, `caseId` | `{ caseId, phase: 'open' }` | 호스트 검증. `ended`는 `ROOM_ENDED`. 현재 사건과 같거나 `stats`에 키가 이미 있으면 `CASE_ALREADY_USED`. 통과하면 `caseId` 교체, 새 stats `{a:0,b:0,abstain:0,joined:0}` 생성, `phase:'open'`, 공개 문서에서 `counts` 삭제·`joined:0`. 이전 표는 남겨 같은 기기의 재투표를 막는다 |
 | `court_endRoom` | 교사 | `code`, `hostToken` | `{ phase: 'ended' }` | 호스트 검증. `ended`면 idempotent. 트랜잭션으로 `phase:'ended'`, `endedAt`, `stats`·호스트 해시 삭제, 공개 문서 `phase:'ended'`·`counts` 삭제. 이후 비동기로 `votes` 하위 문서를 400개씩 삭제. 호스트 토큰은 더 이상 어떤 동작에도 통하지 않는다 |
-| `cleanupExpiredRooms` (Callable 아님) | Cloud Scheduler | 없음 | 로그 요약 | `onSchedule('every 60 minutes', { timeZone: 'Asia/Seoul', region: 'asia-northeast3' })`. `expiresAt <= now` 방을 50개씩 조회해 각 방의 `votes`를 400개씩 일괄 삭제 후 `rooms/{code}`·`publicRooms/{code}` 삭제. 남은 방이 없을 때까지 반복 |
+| `cleanupExpiredRooms` (Callable 아님) | Cloud Scheduler | 없음 | 로그 요약 | `onSchedule('0 */6 * * *', { timeZone: 'Asia/Seoul', region: 'asia-northeast3' })`. `expiresAt <= now` 방을 50개씩 조회해 각 방의 `votes`를 400개씩 일괄 삭제 후 `rooms/{code}`·`publicRooms/{code}`·`publicCounts/{code}` 삭제. 남은 방이 없을 때까지 반복 |
 
 ### 5.1 호스트 토큰 흐름
 
@@ -324,6 +326,7 @@ service cloud.firestore {
 
 - 웹 앱에 **reCAPTCHA Enterprise** 기반 App Check를 등록한다.
   - 허용 도메인: `wbmaker2.github.io`, 로컬 개발용 `localhost`/`127.0.0.1`.
+  - 운영 토큰 TTL은 24시간(`86400s`)으로 두어 토큰 갱신·평가 비용을 줄인다(2026-12-24 비용 최적화).
 - Callable Functions는 `enforceAppCheck: true`로 배포한다.
 - Firestore는 먼저 App Check **모니터링 모드**로 며칠 관찰한 뒤, 교실 네트워크에서 차단이 없음을 확인하고 시행 모드로 전환한다.
 - 로컬 개발·에뮬레이터는 App Check 디버그 토큰을 사용하되, 디버그 토큰은 빌드·저장소·배포에 넣지 않는다.

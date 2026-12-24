@@ -22,7 +22,15 @@ export type CourtRoomAdapter = {
     onRoom: (room: PublicRoom) => void,
     onError: (error: RoomError) => void,
   ) => () => void;
+  /** 호스트 화면 전용 실시간 참여 인원(학생 리스너 비용을 줄이기 위해 별도 문서로 구독) */
+  watchPublicCount: (
+    code: string,
+    onJoined: (joined: number) => void,
+    onError: (error: RoomError) => void,
+  ) => () => void;
   getPublicRoom: (code: string) => Promise<PublicRoom>;
+  /** 제출 후 화면 등에서 참여 인원을 한 번만 가볍게 조회 */
+  getPublicCount: (code: string) => Promise<number>;
   submitVote: (input: {
     code: string;
     caseId: string;

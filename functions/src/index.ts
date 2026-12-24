@@ -73,6 +73,11 @@ function publicRef(code: string): DocumentReference {
   return db.collection('publicRooms').doc(code);
 }
 
+/** 호스트 화면만 구독하는 초경량 참여 인원 문서(투표마다 갱신해도 학생 리스너를 깨우지 않는다). */
+function publicCountRef(code: string): DocumentReference {
+  return db.collection('publicCounts').doc(code);
+}
+
 function dataOf(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -153,7 +158,7 @@ async function deleteVotesForRoom(code: string): Promise<void> {
 
 async function cleanupExpiredRoom(code: string): Promise<void> {
   await deleteVotesForRoom(code);
-  await Promise.all([roomRef(code).delete(), publicRef(code).delete()]);
+  await Promise.all([roomRef(code).delete(), publicRef(code).delete(), publicCountRef(code).delete()]);
 }
 
 // ---------------------------------------------------------------------------
@@ -204,6 +209,7 @@ export const court_createRoom = onCall(CALLABLE_OPTIONS, async (request) => {
       await db.runTransaction(async (tx) => {
         const room = roomRef(code);
         const mirror = publicRef(code);
+        const counts = publicCountRef(code);
         const [roomSnap, mirrorSnap] = await Promise.all([tx.get(room), tx.get(mirror)]);
         if (roomSnap.exists || mirrorSnap.exists) throw new RoomCodeCollisionError();
 
@@ -229,6 +235,13 @@ export const court_createRoom = onCall(CALLABLE_OPTIONS, async (request) => {
           caseId,
           phase: 'open',
           expectedCount,
+          joined: 0,
+          expiresAt,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        tx.create(counts, {
+          schemaVersion: 1,
+          code,
           joined: 0,
           expiresAt,
           updatedAt: FieldValue.serverTimestamp(),
@@ -262,7 +275,7 @@ export const court_submitVote = onCall(CALLABLE_OPTIONS, async (request) => {
   return db.runTransaction(async (tx) => {
     const room = roomRef(code);
     const vote = room.collection('votes').doc(voteId);
-    const mirror = publicRef(code);
+    const counts = publicCountRef(code);
     const [roomSnap, voteSnap] = await Promise.all([tx.get(room), tx.get(vote)]);
     if (!roomSnap.exists) fail('ROOM_NOT_FOUND', 'not-found');
 
@@ -282,16 +295,25 @@ export const court_submitVote = onCall(CALLABLE_OPTIONS, async (request) => {
     tx.create(vote, {
       caseId,
       choice,
+      expiresAt: roomDoc.expiresAt,
       createdAt: FieldValue.serverTimestamp(),
     });
     tx.update(room, {
       [`stats.${caseId}.${choice}`]: FieldValue.increment(1),
       [`stats.${caseId}.joined`]: nextJoined,
     });
-    tx.update(mirror, {
-      joined: nextJoined,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    // publicRooms 대신 호스트 전용 카운터만 갱신해 학생 화면의 스냅샷 읽기를 줄인다.
+    tx.set(
+      counts,
+      {
+        schemaVersion: 1,
+        code,
+        joined: nextJoined,
+        expiresAt: roomDoc.expiresAt,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
     return { joined: nextJoined };
   });
 });
@@ -319,8 +341,9 @@ export const court_close = onCall(CALLABLE_OPTIONS, async (request) => {
     if (roomDoc.phase === 'revealed') fail('INVALID_STATE');
     if (roomDoc.phase === 'closed') return { phase: 'closed' as const };
 
+    const joined = roomDoc.stats?.[roomDoc.caseId]?.joined ?? 0;
     tx.update(room, { phase: 'closed' });
-    tx.update(mirror, { phase: 'closed', updatedAt: FieldValue.serverTimestamp() });
+    tx.update(mirror, { phase: 'closed', joined, updatedAt: FieldValue.serverTimestamp() });
     return { phase: 'closed' as const };
   });
 });
@@ -356,6 +379,7 @@ export const court_reveal = onCall(CALLABLE_OPTIONS, async (request) => {
     tx.update(room, { phase: 'revealed' });
     tx.update(mirror, {
       phase: 'revealed',
+      joined: stats.joined,
       counts,
       updatedAt: FieldValue.serverTimestamp(),
     });
@@ -378,6 +402,7 @@ export const court_startCase = onCall(CALLABLE_OPTIONS, async (request) => {
   return db.runTransaction(async (tx) => {
     const room = roomRef(code);
     const mirror = publicRef(code);
+    const counts = publicCountRef(code);
     const roomSnap = await tx.get(room);
     if (!roomSnap.exists) fail('ROOM_NOT_FOUND', 'not-found');
     const roomDoc = roomSnap.data() as RoomDoc;
@@ -398,6 +423,17 @@ export const court_startCase = onCall(CALLABLE_OPTIONS, async (request) => {
       counts: FieldValue.delete(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+    tx.set(
+      counts,
+      {
+        schemaVersion: 1,
+        code,
+        joined: 0,
+        expiresAt: roomDoc.expiresAt,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
     return { caseId, phase: 'open' as const };
   });
 });
@@ -457,7 +493,8 @@ export const court_endRoom = onCall(CALLABLE_OPTIONS, async (request) => {
 
 export const cleanupExpiredRooms = onSchedule(
   {
-    schedule: 'every 60 minutes',
+    // 접근 차단은 expiresAt으로 즉시 적용되고, 문서 정리는 6시간마다 한 번만 돌린다.
+    schedule: '0 */6 * * *',
     timeZone: 'Asia/Seoul',
     region: REGION,
     maxInstances: 1,
