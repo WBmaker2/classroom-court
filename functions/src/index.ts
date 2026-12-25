@@ -4,7 +4,7 @@ import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { randomBytes } from 'node:crypto';
 import {
-  ADMIN_EMAIL,
+  ADMIN_CONTACT_EMAIL,
   REGION,
   ROOM_TTL_MS,
   countsFromStats,
@@ -168,11 +168,11 @@ async function cleanupExpiredRoom(code: string): Promise<void> {
 export const court_requestAccess = onCall(CALLABLE_OPTIONS, async (request) => {
   const caller = requireSignedIn(request);
   if (isAdminEmail(caller.email)) {
-    return { status: 'already_allowed' as const, adminEmail: ADMIN_EMAIL };
+    return { status: 'already_allowed' as const, adminEmail: ADMIN_CONTACT_EMAIL };
   }
   const teacher = await db.collection('teachers').doc(caller.email).get();
   if (teacher.exists) {
-    return { status: 'already_allowed' as const, adminEmail: ADMIN_EMAIL };
+    return { status: 'already_allowed' as const, adminEmail: ADMIN_CONTACT_EMAIL };
   }
   await db.collection('accessRequests').doc(caller.uid).set({
     uid: caller.uid,
@@ -182,7 +182,7 @@ export const court_requestAccess = onCall(CALLABLE_OPTIONS, async (request) => {
     requestedAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   });
-  return { status: 'pending' as const, adminEmail: ADMIN_EMAIL };
+  return { status: 'pending' as const, adminEmail: ADMIN_CONTACT_EMAIL };
 });
 
 // ---------------------------------------------------------------------------

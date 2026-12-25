@@ -9,8 +9,10 @@ service cloud.firestore {
       return isSignedIn() ? request.auth.token.email.lower() : '';
     }
 
+    // 관리자 이메일(소문자)의 SHA-256 값과 비교한다. 주소를 저장소에 남기지 않으려고 값만 둔다.
     function isAdmin() {
-      return isSignedIn() && emailLower() == 'ketarou85@gmail.com';
+      return isSignedIn()
+        && hashing.sha256(emailLower()).toHexString().lower() == '53e4537aafeaab61d48bc4b9ab1e9f3a4bd6c9f816d58005e8383845cd2b627d';
     }
 
     // 공개 상태 문서만 코드를 아는 클라이언트(학생 참여 포함)가 단건 조회할 수 있다.

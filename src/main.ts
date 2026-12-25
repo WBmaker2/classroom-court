@@ -345,9 +345,6 @@ async function submitAccessRequest(): Promise<void> {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date());
-  const input = { email: user.email, displayName: user.displayName, requestedAt };
-  const mailto = buildAccessRequestMailto(input);
-  const gmail = buildGmailComposeUrl(input);
   // await 전에 빈 탭을 먼저 열어 팝업 차단을 피하고, 요청 접수 뒤 Gmail 작성 창으로 이동한다.
   let composeWindow: Window | null = null;
   try {
@@ -369,6 +366,14 @@ async function submitAccessRequest(): Promise<void> {
       await checkAccessAgain();
       return;
     }
+    const input = {
+      email: user.email,
+      displayName: user.displayName,
+      requestedAt,
+      adminEmail: result.adminEmail,
+    };
+    const mailto = buildAccessRequestMailto(input);
+    const gmail = buildGmailComposeUrl(input);
     requestState = { kind: 'sent', mailto, gmail };
     refreshRoute();
     announce('사용 권한 요청을 접수했어요. 관리자에게 보내는 메일 작성 창을 열게요.');

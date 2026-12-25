@@ -444,7 +444,7 @@ export function createAdminView(options: {
     ),
     h('p', {
       class: 'admin-note',
-      text: '관리자 계정은 ketarou85@gmail.com으로 고정되어 있어요. 학생은 Google 로그인 없이 QR 참여 링크로 들어오며, 여기에 학생 정보는 저장하지 않아요.',
+      text: '관리자 계정은 한 개로 고정되어 있어요. 학생은 Google 로그인 없이 QR 참여 링크로 들어오며, 여기에 학생 정보는 저장하지 않아요.',
     }),
   );
 

@@ -168,7 +168,7 @@ export function createAccessPendingView(options: {
             { class: 'auth-notice', role: 'status' },
             h('strong', { text: '사용 권한 요청을 접수했어요.' }),
             h('p', {
-              text: '관리자(ketarou85@gmail.com)에게 보내는 Gmail 작성 창을 새 탭으로 열었어요. 메일 앱을 쓴다면 아래 “메일 앱 열기”를 눌러 주세요. 작성 창에서 요청 메일을 보내 주세요.',
+              text: '관리자에게 보내는 Gmail 작성 창을 새 탭으로 열었어요. 메일 앱을 쓴다면 아래 “메일 앱 열기”를 눌러 주세요. 작성 창에서 요청 메일을 보내 주세요.',
             }),
             h(
               'p',

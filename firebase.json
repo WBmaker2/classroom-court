@@ -8,18 +8,6 @@
     "runtime": "nodejs22",
     "predeploy": ["npm --prefix \"$RESOURCE_DIR\" run build"]
   },
-  "auth": {
-    "providers": {
-      "googleSignIn": {
-        "oAuthBrandDisplayName": "교실 재판소",
-        "supportEmail": "ketarou85@gmail.com",
-        "authorizedRedirectUris": [
-          "https://wbmaker2.github.io",
-          "http://localhost:5173"
-        ]
-      }
-    }
-  },
   "emulators": {
     "firestore": {
       "host": "127.0.0.1",

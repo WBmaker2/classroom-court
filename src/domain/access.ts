@@ -1,4 +1,7 @@
-export const ADMIN_EMAIL = 'ketarou85@gmail.com';
+import { sha256Hex } from './sha256';
+
+/** 관리자 이메일(소문자)의 SHA-256 값. 주소를 저장소에 남기지 않으려고 값만 둔다. firestore.rules, functions/src/core.ts와 같아야 한다. */
+export const ADMIN_EMAIL_SHA256 = '53e4537aafeaab61d48bc4b9ab1e9f3a4bd6c9f816d58005e8383845cd2b627d';
 
 export const ACCESS_REQUEST_SUBJECT = '[교실 재판소] 교사 사용 권한 승인 요청';
 export const ACCESS_REQUEST_SENTENCE =
@@ -17,14 +20,19 @@ export function isValidEmail(raw: unknown): boolean {
   return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email);
 }
 
-export function isAdminEmail(raw: unknown): boolean {
-  return normalizeEmail(raw) === ADMIN_EMAIL;
+export function isAdminEmail(raw: unknown, expectedHash: string = ADMIN_EMAIL_SHA256): boolean {
+  const email = normalizeEmail(raw);
+  return email !== '' && sha256Hex(email) === expectedHash;
 }
 
-export function resolveAccessRole(rawEmail: unknown, teacherDocExists: boolean): AccessRole {
+export function resolveAccessRole(
+  rawEmail: unknown,
+  teacherDocExists: boolean,
+  expectedHash: string = ADMIN_EMAIL_SHA256,
+): AccessRole {
   const email = normalizeEmail(rawEmail);
   if (!email) return 'guest';
-  if (email === ADMIN_EMAIL) return 'admin';
+  if (isAdminEmail(email, expectedHash)) return 'admin';
   return teacherDocExists ? 'teacher' : 'guest';
 }
 
@@ -32,6 +40,8 @@ export type AccessRequestMailInput = {
   email: string;
   displayName?: string;
   requestedAt?: string;
+  /** 서버가 알려 준 관리자 주소. 비어 있으면 받는 사람 없이 작성 창을 연다. */
+  adminEmail?: string;
 };
 
 export function buildAccessRequestEmailBody(input: AccessRequestMailInput): string {
@@ -45,14 +55,14 @@ export function buildAccessRequestEmailBody(input: AccessRequestMailInput): stri
 export function buildAccessRequestMailto(input: AccessRequestMailInput): string {
   const subject = encodeURIComponent(ACCESS_REQUEST_SUBJECT);
   const body = encodeURIComponent(buildAccessRequestEmailBody(input));
-  return `mailto:${ADMIN_EMAIL}?subject=${subject}&body=${body}`;
+  return `mailto:${normalizeEmail(input.adminEmail)}?subject=${subject}&body=${body}`;
 }
 
 export function buildGmailComposeUrl(input: AccessRequestMailInput): string {
   const params = [
     'view=cm',
     'fs=1',
-    `to=${encodeURIComponent(ADMIN_EMAIL)}`,
+    `to=${encodeURIComponent(normalizeEmail(input.adminEmail))}`,
     `su=${encodeURIComponent(ACCESS_REQUEST_SUBJECT)}`,
     `body=${encodeURIComponent(buildAccessRequestEmailBody(input))}`,
   ];

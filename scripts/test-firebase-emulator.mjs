@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { initializeApp } from 'firebase/app';
 import {
   collection,
@@ -21,7 +23,10 @@ import {
 
 const PROJECT_ID = 'demo-classroom-court';
 const HOST_TOKEN = 'test-host-token-1234567890';
-const ADMIN_EMAIL = 'ketarou85@gmail.com';
+// 실제 관리자 주소 대신 시험용 주소를 쓴다. 규칙은 아래 loadTestRules()가, 함수는 TEST_ADMIN_EMAIL_SHA256이 바꿔 준다.
+const ADMIN_EMAIL = 'admin@example.com';
+const ADMIN_HASH = createHash('sha256').update(ADMIN_EMAIL).digest('hex');
+const ADMIN_CONTACT_EMAIL = process.env.ADMIN_CONTACT_EMAIL ?? '';
 const TEACHER_EMAIL = 'teacher@example.com';
 const TEACHER_PASSWORD = 'Teacher-pass-1234';
 const NEWBIE_EMAIL = 'new.teacher@example.com';
@@ -93,6 +98,22 @@ async function getPublicCounts(code) {
 }
 
 const uuid = () => crypto.randomUUID();
+
+/** 저장소의 규칙에서 관리자 해시만 시험용으로 바꿔 에뮬레이터에 올린다. */
+async function loadTestRules() {
+  const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+  const content = rules.replace(/'[0-9a-f]{64}'/, `'${ADMIN_HASH}'`);
+  check(content.includes(ADMIN_HASH), '규칙의 관리자 해시 교체');
+  const response = await fetch(
+    `http://127.0.0.1:8080/emulator/v1/projects/${PROJECT_ID}:securityRules`,
+    {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content }] } }),
+    },
+  );
+  check(response.ok, `시험용 규칙 적용 (${response.status})`);
+}
 
 async function adminCreateAuthUser({ email, password, displayName }) {
   const response = await fetch(AUTH_ADMIN, {
@@ -177,6 +198,7 @@ async function run() {
   // -----------------------------------------------------------------------
   // Auth 에뮬레이터 사용자 준비 (관리자·등록 교사·미등록 교사)
   // -----------------------------------------------------------------------
+  await loadTestRules();
   await adminCreateAuthUser({ email: ADMIN_EMAIL, password: 'Admin-pass-1234', displayName: '관리자' });
   const teacherUid = await adminCreateAuthUser({
     email: TEACHER_EMAIL,
@@ -213,7 +235,7 @@ async function run() {
   );
 
   const firstRequest = await call('court_requestAccess', {});
-  same(firstRequest, { status: 'pending', adminEmail: ADMIN_EMAIL }, '미등록 교사 권한 요청 접수');
+  same(firstRequest, { status: 'pending', adminEmail: ADMIN_CONTACT_EMAIL }, '미등록 교사 권한 요청 접수');
   const requestedDoc = await adminGetDoc(`accessRequests/${newbieUid}`);
   check(requestedDoc !== null, '권한 요청 문서가 생성되어야 함');
   same(requestedDoc.fields?.status?.stringValue, 'pending', '권한 요청 상태 pending');
@@ -222,7 +244,7 @@ async function run() {
   const firstRequestedAt = requestedDoc.fields?.requestedAt?.timestampValue;
   await new Promise((resolve) => setTimeout(resolve, 30));
   const againRequest = await call('court_requestAccess', {});
-  same(againRequest, { status: 'pending', adminEmail: ADMIN_EMAIL }, '권한 요청 재시도 접수');
+  same(againRequest, { status: 'pending', adminEmail: ADMIN_CONTACT_EMAIL }, '권한 요청 재시도 접수');
   const reRequestedDoc = await adminGetDoc(`accessRequests/${newbieUid}`);
   check(reRequestedDoc.fields?.requestedAt?.timestampValue !== firstRequestedAt, '권한 재요청 시 요청 시각 갱신');
   await expectFailure(() => updateDoc(doc(db, 'accessRequests', newbieUid), { status: 'approved' }), 'PERMISSION', '미등록 교사 요청 상태 변경 금지');
@@ -254,7 +276,7 @@ async function run() {
   const allowedSnap = await getDoc(doc(db, 'teachers', NEWBIE_EMAIL));
   check(allowedSnap.exists(), '승인된 교사는 본인 문서 확인 가능');
   const alreadyAllowed = await call('court_requestAccess', {});
-  same(alreadyAllowed, { status: 'already_allowed', adminEmail: ADMIN_EMAIL }, '이미 승인된 교사 권한 요청 처리');
+  same(alreadyAllowed, { status: 'already_allowed', adminEmail: ADMIN_CONTACT_EMAIL }, '이미 승인된 교사 권한 요청 처리');
   const newbieHostToken = uuid();
   const newbieRoom = await call('court_createRoom', { caseId: 'c29', expectedCount: 2, hostToken: newbieHostToken });
   check(/^[A-HJ-NP-Z2-9]{6}$/.test(newbieRoom.code), '승인된 교사는 방 생성 가능');

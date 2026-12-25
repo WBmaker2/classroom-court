@@ -23,7 +23,6 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
-  ADMIN_EMAIL,
   isAdminEmail,
   normalizeEmail,
   resolveAccessRole,
@@ -138,7 +137,7 @@ export async function requestTeacherAccess(): Promise<AccessRequestResult> {
     const data = (result.data ?? {}) as { status?: unknown; adminEmail?: unknown };
     return {
       status: data.status === 'already_allowed' ? 'already_allowed' : 'pending',
-      adminEmail: typeof data.adminEmail === 'string' ? data.adminEmail : ADMIN_EMAIL,
+      adminEmail: typeof data.adminEmail === 'string' ? data.adminEmail : '',
     };
   } catch (error) {
     throw parseRoomError(error);

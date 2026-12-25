@@ -95,6 +95,9 @@ jobs:
         run: npm install --global firebase-tools@15.38.1
 
       - name: Run Firebase emulator integration test
+        env:
+          # admin@example.com의 SHA-256 값 (시험 전용)
+          TEST_ADMIN_EMAIL_SHA256: 258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f
         run: firebase emulators:exec --only firestore,functions,auth --project demo-classroom-court "node scripts/test-firebase-emulator.mjs"
 
   deploy:

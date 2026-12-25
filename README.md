@@ -8,12 +8,12 @@
 - Firebase 백엔드 전환 계획: [`docs/plans/classroom-court-firebase-backend-plan.md`](docs/plans/classroom-court-firebase-backend-plan.md)
 - 업데이트 내역: [`docs/UPDATELOG.md`](docs/UPDATELOG.md) (앱 홈의 **업데이트 내역** 버튼에서도 볼 수 있습니다.)
 - 배포 주소: <https://wbmaker2.github.io/classroom-court/> (교사 Google 로그인·관리자 페이지·QR 실시간 투표가 켜진 Firebase 빌드가 배포됩니다. 학생 QR 참여는 로그인 없이 가능합니다.)
-- 관리자 페이지: <https://wbmaker2.github.io/classroom-court/#/admin> (관리자 계정 `ketarou85@gmail.com`)
+- 관리자 페이지: <https://wbmaker2.github.io/classroom-court/#/admin>
 - 의견 보내기: <https://github.com/WBmaker2/classroom-court/issues/new/choose> (학생 이름·개인정보는 적지 마세요.)
 
 ## 지금 할 수 있는 것
 
-- **교사 Google 로그인·관리자**: Firebase Auth Google 로그인 후 관리자가 등록한 교사 Google 계정만 사용할 수 있습니다. 관리자(`ketarou85@gmail.com`)는 `#/admin`에서 교사 계정을 직접 등록·삭제하고, 교사의 사용 권한 요청을 승인·거절합니다. 등록되지 않은 계정이 로그인하면 “관리자에게 사용 권한을 요청하겠습니까?” 알림을 보여주고, `요청`을 누르면 요청이 관리자 페이지에 접수되며 관리자에게 보내는 메일 작성 창(Gmail 새 탭)과 `메일 앱 열기`(mailto) 링크가 제공됩니다.
+- **교사 Google 로그인·관리자**: Firebase Auth Google 로그인 후 관리자가 등록한 교사 Google 계정만 사용할 수 있습니다. 관리자는 `#/admin`에서 교사 계정을 직접 등록·삭제하고, 교사의 사용 권한 요청을 승인·거절합니다. 등록되지 않은 계정이 로그인하면 “관리자에게 사용 권한을 요청하겠습니까?” 알림을 보여주고, `요청`을 누르면 요청이 관리자 페이지에 접수되며 관리자에게 보내는 메일 작성 창(Gmail 새 탭)과 `메일 앱 열기`(mailto) 링크가 제공됩니다.
 - **홈**: 오늘의 사건, 카테고리 필터, 36개 사건 목록, 봤음 표시, 오늘 토론한 사건 수, 랜덤 사건, 주제별 수업 코스 6개, 내 수업 순서(플레이리스트) 편집
 - **사건 카드**: 상황·질문·선택지, 교과·주제·수업 목표 메타, 선택적 생각 타이머, 교사용 메모, 이전/다음 사건, 읽어주기(TTS)
 - **손들기 모드**: 학급 인원 설정, A/B/보류 `+1`·`−1`, 키보드 `1/2/3` 집계, 결과 공개
@@ -54,7 +54,8 @@ npm run test:e2e                 # Playwright E2E (기본 빌드 + preview 서�
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 export PATH=/opt/homebrew/opt/openjdk@21/bin:$PATH
 npm --prefix functions run build
-firebase emulators:exec --only firestore,functions,auth --project demo-classroom-court "node scripts/test-firebase-emulator.mjs"
+TEST_ADMIN_EMAIL_SHA256=$(printf 'admin@example.com' | shasum -a 256 | cut -d' ' -f1) \
+  firebase emulators:exec --only firestore,functions,auth --project demo-classroom-court "node scripts/test-firebase-emulator.mjs"
 ```
 
 - 규칙(공개 문서 단건 읽기·목록/쓰기/비공개·교사/권한 요청 경로 차단), 방 생성, 투표 idempotent·동시 제출, 호스트 토큰 검증, 마감·공개·다음 사건·종료, 만료 차단을 검사합니다.
@@ -66,11 +67,11 @@ firebase emulators:exec --only firestore,functions,auth --project demo-classroom
 
 - 운영 Firebase 프로젝트: `classroom-court-wbmaker2` (`asia-northeast3`, Blaze 요금제, Google 로그인, App Check reCAPTCHA Enterprise, Firestore, Cloud Functions v2). 설계·구현 기록은 [`docs/plans/classroom-court-teacher-access-plan.md`](docs/plans/classroom-court-teacher-access-plan.md)에 있습니다.
 - **역할**
-  - 관리자: Google 로그인 이메일이 `ketarou85@gmail.com`이고 이메일이 인증된 계정. 모든 교사 기능 + `#/admin`.
+  - 관리자: Google 로그인 이메일의 SHA-256 값이 규칙에 적힌 값과 같고 이메일이 인증된 계정. 모든 교사 기능 + `#/admin`.
   - 교사: `teachers/{이메일}` 문서가 있는 이메일 인증 Google 계정. 홈·사건 카드·QR 방 기능.
   - 미등록 Google 사용자: 로그인은 되지만 사용 권한 요청 화면만 볼 수 있음. 승인 전에는 홈·사건·QR 방 기능을 볼 수 없음.
   - 학생: Google 로그인 없이 `#/join?room=코드` 참여 화면만 사용.
-- **사용 권한 요청**: 미등록 계정으로 로그인하면 “관리자에게 사용 권한을 요청하겠습니까?” 알림이 뜹니다. `요청`을 누르면 요청이 `accessRequests`에 접수되고, `ketarou85@gmail.com` 앞으로 “교실 재판소 판정 토론 사용 승인 권한 승인 요청이 들어왔습니다.” 문구와 요청 계정 정보가 담긴 메일 작성 창이 새 탭(Gmail)으로 열립니다. 요청 화면에는 `Gmail로 열기`, `메일 앱 열기`(mailto), `승인 확인` 버튼이 함께 있어 메일 앱이 없거나 팝업이 막혀도 다시 시도할 수 있습니다. 작성된 메일은 교사가 전송 버튼을 눌러 보내며, 관리자 페이지의 요청 목록에서도 승인·거절할 수 있습니다.
+- **사용 권한 요청**: 미등록 계정으로 로그인하면 “관리자에게 사용 권한을 요청하겠습니까?” 알림이 뜹니다. `요청`을 누르면 요청이 `accessRequests`에 접수되고, `<관리자 이메일>` 앞으로 “교실 재판소 판정 토론 사용 승인 권한 승인 요청이 들어왔습니다.” 문구와 요청 계정 정보가 담긴 메일 작성 창이 새 탭(Gmail)으로 열립니다. 요청 화면에는 `Gmail로 열기`, `메일 앱 열기`(mailto), `승인 확인` 버튼이 함께 있어 메일 앱이 없거나 팝업이 막혀도 다시 시도할 수 있습니다. 작성된 메일은 교사가 전송 버튼을 눌러 보내며, 관리자 페이지의 요청 목록에서도 승인·거절할 수 있습니다.
 - **관리자 페이지(`#/admin`)**: 실시간 권한 요청 목록(승인·거절), 등록된 교사 목록, 이메일 직접 등록, 교사 권한 삭제. 관리자 계정만 접근할 수 있고, 등록·삭제·승인·거절은 Firestore 보안 규칙으로 서버에서도 강제됩니다.
 - **서버 보호**: `court_createRoom`·`court_close`·`court_reveal`·`court_startCase`·`court_endRoom`은 교사·관리자만 호출할 수 있고, 학생 투표 제출(`court_submitVote`)만 로그인 없이 허용합니다. `court_requestAccess`는 로그인한 Google 사용자만 요청할 수 있습니다.
 - **알림 메일 자동 발송에 대해**: 현재 별도 메일 발송 서비스의 자격 증명이 없어 `요청` 버튼은 요청 접수 + Gmail 작성 창 열기 + mailto 링크로 동작합니다. 실제 자동 발송이 필요하면 SMTP/Resend 등 발송 계정과 키를 Functions에 연결해 같은 문구를 보내도록 확장하면 됩니다.
@@ -91,7 +92,7 @@ firebase emulators:exec --only firestore,functions,auth --project demo-classroom
 
 1. Firebase 프로젝트(Blaze 요금제)를 만들고 Firestore를 `asia-northeast3`에 생성합니다. (현재 `.firebaserc` 기본 프로젝트는 `classroom-court-wbmaker2`입니다.)
 2. 웹 앱을 등록하고 `.env.local`에 공개 설정을 채웁니다(예시는 `.env.example`). App Check reCAPTCHA Enterprise 사이트 키도 함께 넣습니다.
-3. `firebase deploy --only auth`로 `firebase.json`의 Google 로그인 설정을 배포합니다.
+3. Firebase 콘솔의 Authentication에서 Google 로그인을 켭니다. 지원 이메일이 저장소에 남지 않도록 `firebase.json`에는 로그인 설정을 두지 않습니다. 관리자를 바꾸려면 `firestore.rules`, `functions/src/core.ts`, `src/domain/access.ts`의 SHA-256 값을 함께 바꾸고, 승인 요청 메일을 받을 주소는 `functions/.env`의 `ADMIN_CONTACT_EMAIL`에 적습니다.
 4. `npm --prefix functions install && npm --prefix functions run build` 후 `firebase deploy --only functions,firestore:rules,firestore:indexes`로 배포합니다. 처음 Functions 배포 뒤 `firebase functions:artifacts:setpolicy --location asia-northeast3 --days 7 --force`로 컨테이너 이미지 정리 정책을 설정합니다.
 5. `npm run build`로 정적 앱을 빌드해 배포합니다. GitHub Actions 배포 빌드는 저장소 변수(공개 Firebase 웹 설정·App Check 사이트 키·`VITE_ENABLE_QR=true`)를 환경 변수로 받아 Firebase 로그인·QR이 켜진 빌드를 만듭니다. 값이 없으면 로그인·QR이 꺼진 기본 빌드가 됩니다.
 

@@ -1,6 +1,6 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  ADMIN_EMAIL,
   CASE_ID_PATTERN,
   ROOM_ALPHABET,
   ROOM_CODE_PATTERN,
@@ -19,9 +19,9 @@ import {
 
 describe('교사 접근 권한 순수 로직', () => {
   it('관리자 이메일과 정규화된 이메일을 판별한다', () => {
-    expect(ADMIN_EMAIL).toBe('ketarou85@gmail.com');
-    expect(isAdminEmail('ketarou85@gmail.com')).toBe(true);
-    expect(isAdminEmail(' KETAROU85@Gmail.COM ')).toBe(true);
+    const hash = createHash('sha256').update('admin@example.com').digest('hex');
+    expect(isAdminEmail('admin@example.com', hash)).toBe(true);
+    expect(isAdminEmail(' ADMIN@Example.COM ', hash)).toBe(true);
     expect(isAdminEmail('teacher@example.com')).toBe(false);
     expect(isAdminEmail(undefined)).toBe(false);
     expect(normalizeEmail(' Teacher@Example.COM ')).toBe('teacher@example.com');

@@ -6,7 +6,12 @@ export type CaseStats = { a: number; b: number; abstain: number; joined: number 
 export type Counts = { a: number; b: number; abstain: number };
 
 export const REGION = 'asia-northeast3';
-export const ADMIN_EMAIL = 'ketarou85@gmail.com';
+/** 관리자 이메일(소문자)의 SHA-256 값. firestore.rules, src/domain/access.ts와 같아야 한다. 에뮬레이터 시험에서만 환경 변수로 바꾼다. */
+export const ADMIN_EMAIL_SHA256 =
+  (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.TEST_ADMIN_EMAIL_SHA256) ||
+  '53e4537aafeaab61d48bc4b9ab1e9f3a4bd6c9f816d58005e8383845cd2b627d';
+/** 승인 요청 메일을 받을 주소. 배포하는 컴퓨터의 functions/.env에만 둔다. 비어 있으면 받는 사람 없이 메일 작성 창이 열린다. */
+export const ADMIN_CONTACT_EMAIL = (process.env.ADMIN_CONTACT_EMAIL ?? '').trim();
 export const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 export const ROOM_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/;
 export const CASE_ID_PATTERN = /^c(0[1-9]|[12][0-9]|3[0-6])$/;
@@ -18,8 +23,9 @@ export function normalizeEmail(value: unknown): string {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';
 }
 
-export function isAdminEmail(value: unknown): boolean {
-  return normalizeEmail(value) === ADMIN_EMAIL;
+export function isAdminEmail(value: unknown, expectedHash: string = ADMIN_EMAIL_SHA256): boolean {
+  const email = normalizeEmail(value);
+  return email !== '' && createHash('sha256').update(email).digest('hex') === expectedHash;
 }
 
 export function isValidCaseId(value: unknown): value is string {

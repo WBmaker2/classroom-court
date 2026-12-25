@@ -13,8 +13,8 @@
 ## 1. 목표
 
 1. 실제 Firebase 프로젝트를 만들고 Blaze 요금제(Cloud Billing 연결), Google 로그인, App Check(reCAPTCHA Enterprise), Firestore, Cloud Functions v2, 보안 규칙·색인을 배포한다.
-2. 관리자 계정 `ketarou85@gmail.com`을 기준으로 관리자 페이지(`#/admin`)에서 교사 Google 계정을 등록·삭제하고, 등록된 교사만 앱을 사용할 수 있게 한다.
-3. 등록되지 않은 교사가 Google 계정으로 로그인하면 “관리자에게 사용 권한을 요청하겠습니까?” 알림을 보여주고, `요청` 버튼으로 관리자(`ketarou85@gmail.com`)에게 “교실 재판소 판정 토론 사용 승인 권한 승인 요청이 들어왔습니다.” 내용의 이메일을 보낼 수 있게 한다. 요청은 관리자 페이지에도 접수된다.
+2. 관리자 계정 `<관리자 이메일>`을 기준으로 관리자 페이지(`#/admin`)에서 교사 Google 계정을 등록·삭제하고, 등록된 교사만 앱을 사용할 수 있게 한다.
+3. 등록되지 않은 교사가 Google 계정으로 로그인하면 “관리자에게 사용 권한을 요청하겠습니까?” 알림을 보여주고, `요청` 버튼으로 관리자(`<관리자 이메일>`)에게 “교실 재판소 판정 토론 사용 승인 권한 승인 요청이 들어왔습니다.” 내용의 이메일을 보낼 수 있게 한다. 요청은 관리자 페이지에도 접수된다.
 4. 학생은 QR 참여 화면(`#/join?room=...`)을 로그인 없이 계속 사용할 수 있다.
 
 ---
@@ -25,7 +25,7 @@
 
 | 역할 | 조건 | 접근 범위 |
 | --- | --- | --- |
-| 관리자 | Google 로그인 이메일이 `ketarou85@gmail.com`이고 `email_verified=true` | 모든 교사 기능 + `#/admin` |
+| 관리자 | Google 로그인 이메일이 `<관리자 이메일>`이고 `email_verified=true` | 모든 교사 기능 + `#/admin` |
 | 교사 | Google 로그인 이메일이 `teachers/{소문자 이메일}` 문서에 존재하고 `email_verified=true` | 홈·사건·QR 방(호스트) 등 교사 기능 |
 | 미등록 Google 사용자 | 로그인했지만 교사 문서 없음 | 사용 권한 요청 화면만. 앱 본문 접근 불가 |
 | 학생(비로그인) | 없음 | `#/join` 참여 화면만 |
@@ -39,7 +39,7 @@
 ### 2.3 Firestore 보안 규칙 (`firestore.rules`)
 
 - `isSignedIn()`: `request.auth != null && request.auth.token.email_verified == true`
-- `isAdmin()`: `isSignedIn() && request.auth.token.email.lower() == 'ketarou85@gmail.com'`
+- `isAdmin()`: `isSignedIn() && request.auth.token.email.lower() == '<관리자 이메일>'`
 - `teachers/{email}`:
   - `get`: 관리자 또는 본인 이메일 소유의 로그인 사용자(본인 등록 여부 확인용)
   - `list`: 관리자만
@@ -61,7 +61,7 @@
 - 신규 `court_requestAccess`:
   - 로그인한 Google 사용자를 확인하고 `accessRequests/{uid}`에 `pending` 요청을 기록한다.
   - 이미 관리자이거나 교사로 등록되어 있으면 `{ status: 'already_allowed' }` 반환.
-  - 아니면 `{ status: 'pending', adminEmail: 'ketarou85@gmail.com' }` 반환.
+  - 아니면 `{ status: 'pending', adminEmail: '<관리자 이메일>' }` 반환.
   - 요청 문서에는 이메일·표시 이름·요청 시각만 저장한다.
 - 클라이언트 오류 코드에 `AUTH_REQUIRED`, `TEACHER_NOT_ALLOWED`를 추가해 안내 문구를 표시한다.
 
@@ -106,7 +106,7 @@
 - `요청` 동작:
   1. `await` 전에 빈 새 탭을 먼저 열어 팝업 차단을 피한다.
   2. `court_requestAccess` Callable로 요청을 접수한다.
-  3. 요청이 접수되면 새 탭을 Gmail 작성 주소로 이동한다. 받는 사람은 `ketarou85@gmail.com`, 제목은 `[교실 재판소] 교사 사용 권한 승인 요청`, 본문 첫 줄은 `교실 재판소 판정 토론 사용 승인 권한 승인 요청이 들어왔습니다.`이며 이어서 요청 계정 이메일, 요청 이름(있는 경우), 요청 시각을 적는다.
+  3. 요청이 접수되면 새 탭을 Gmail 작성 주소로 이동한다. 받는 사람은 `<관리자 이메일>`, 제목은 `[교실 재판소] 교사 사용 권한 승인 요청`, 본문 첫 줄은 `교실 재판소 판정 토론 사용 승인 권한 승인 요청이 들어왔습니다.`이며 이어서 요청 계정 이메일, 요청 이름(있는 경우), 요청 시각을 적는다.
   4. 요청 화면에 접수 완료 안내와 함께 `Gmail로 열기`(새 탭), `메일 앱 열기`(mailto), `승인 확인` 버튼을 보여준다.
 - 새 탭이 차단되거나 Gmail을 쓰지 않는 환경을 위해 요청 화면의 링크로 언제든 다시 열 수 있다.
 - 실제 백그라운드 자동 발송(SMTP/Resend 등)은 별도 메일 발송 자격 증명이 필요하므로 이번 범위에서는 Gmail 작성 창 열기 + `mailto:` 링크 + 관리자 페이지 요청 접수로 처리한다. 자격 증명이 준비되면 Callable에서 같은 내용을 발송하도록 확장할 수 있게 요청 기록을 남긴다.
@@ -160,7 +160,7 @@
 
 ## 6. 남는 수동·외부 항목
 
-- 관리자 Google 계정(`ketarou85@gmail.com`)으로 실배포 URL에서 실제 Google 로그인 후 관리자 페이지 동작 확인은 계정 비밀번호·2단계 인증이 필요해 자동화하지 않는다. 코드·에뮬레이터·CSP 검증으로 대체하고, 실패 시 확인 절차를 문서화한다.
+- 관리자 Google 계정(`<관리자 이메일>`)으로 실배포 URL에서 실제 Google 로그인 후 관리자 페이지 동작 확인은 계정 비밀번호·2단계 인증이 필요해 자동화하지 않는다. 코드·에뮬레이터·CSP 검증으로 대체하고, 실패 시 확인 절차를 문서화한다.
 - 메일 자동 발송 서비스 자격 증명(SMTP/Resend 등)이 없으므로 `요청` 버튼은 요청 접수 + Gmail 작성 창 열기 + `mailto:` 링크로 동작한다. 자동 발송이 필요하면 별도 발송 계정·API 키 등록이 필요하다.
 - App Check 디버그 토큰은 운영에 두지 않는다. 로컬 개발은 에뮬레이터로 검증한다.
 
@@ -188,6 +188,6 @@
   - GitHub Actions 빌드는 저장소 변수의 공개 Firebase 웹 설정·App Check 사이트 키로 인증·QR 빌드를 만들어 GitHub Pages에 배포했고, 배포 URL에서 교사 로그인 게이트·Google 계정 선택 팝업·App Check 토큰 발급·CSP 위반 없음을 확인했습니다.
   - 배포 후 Firestore App Check를 `ENFORCED`로 전환했습니다. Functions Callable은 `court_createRoom`을 App Check 토큰 없이 호출하면 HTTP 401로 차단됨을 확인했습니다.
 - **배포 후 남은 확인**
-  - 실배포 URL에서 실제 Google 계정(`ketarou85@gmail.com` 또는 등록 교사)으로 로그인해 Firestore 읽기·관리자 페이지·교사 승인 흐름을 한 번 확인해 주세요. (Google 계정 비밀번호·2단계 인증이 필요해 자동화하지 않았습니다.)
+  - 실배포 URL에서 실제 Google 계정(`<관리자 이메일>` 또는 등록 교사)으로 로그인해 Firestore 읽기·관리자 페이지·교사 승인 흐름을 한 번 확인해 주세요. (Google 계정 비밀번호·2단계 인증이 필요해 자동화하지 않았습니다.)
   - 실제 교실 다중 기기에서 QR 참여·공개·다음 사건·종료를 점검해 주세요. Cloud Billing 예산 알림은 이 프로젝트만 집계하는 월 10,000원(실제 지출 50%·90%·100%, 예상 지출 100%)으로 설정되어 있습니다.
 - **2026-12-24 비용 최적화 후속**: 참여 인원을 호스트 전용 `publicCounts` 문서로 분리하고, TTL 정책을 해제하며 정리 주기를 6시간으로 줄이고, App Check 토큰 TTL을 24시간으로 늘렸습니다. 상세는 [`classroom-court-cost-optimization-plan.md`](classroom-court-cost-optimization-plan.md)에 있습니다.

@@ -1,8 +1,8 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   ACCESS_REQUEST_SENTENCE,
   ACCESS_REQUEST_SUBJECT,
-  ADMIN_EMAIL,
   buildAccessRequestEmailBody,
   buildAccessRequestMailto,
   buildGmailComposeUrl,
@@ -12,19 +12,21 @@ import {
   resolveAccessRole,
 } from '../../src/domain/access';
 
+const ADMIN_EMAIL = 'admin@example.com';
+const ADMIN_HASH = createHash('sha256').update(ADMIN_EMAIL).digest('hex');
+
 describe('교사 접근 권한 규칙', () => {
   it('관리자 이메일은 대소문자·공백을 정리해 판별한다', () => {
-    expect(ADMIN_EMAIL).toBe('ketarou85@gmail.com');
-    expect(isAdminEmail('ketarou85@gmail.com')).toBe(true);
-    expect(isAdminEmail('  KETAROU85@Gmail.com ')).toBe(true);
-    expect(isAdminEmail('ketarou85@gmail.com.evil')).toBe(false);
+    expect(isAdminEmail(ADMIN_EMAIL, ADMIN_HASH)).toBe(true);
+    expect(isAdminEmail('  ADMIN@Example.com ', ADMIN_HASH)).toBe(true);
+    expect(isAdminEmail(`${ADMIN_EMAIL}.evil`, ADMIN_HASH)).toBe(false);
     expect(isAdminEmail('')).toBe(false);
     expect(isAdminEmail(null)).toBe(false);
     expect(normalizeEmail(' Teacher@Example.COM ')).toBe('teacher@example.com');
   });
 
   it('관리자·등록 교사·미등록 사용자를 구분한다', () => {
-    expect(resolveAccessRole('ketarou85@gmail.com', false)).toBe('admin');
+    expect(resolveAccessRole(ADMIN_EMAIL, false, ADMIN_HASH)).toBe('admin');
     expect(resolveAccessRole('teacher@example.com', true)).toBe('teacher');
     expect(resolveAccessRole('new@example.com', false)).toBe('guest');
     expect(resolveAccessRole('', true)).toBe('guest');
@@ -51,7 +53,7 @@ describe('교사 접근 권한 규칙', () => {
   });
 
   it('관리자 주소로 mailto와 Gmail 작성 주소를 만든다', () => {
-    const input = { email: 'new.teacher@example.com', displayName: '김교사' };
+    const input = { email: 'new.teacher@example.com', displayName: '김교사', adminEmail: ADMIN_EMAIL };
     const mailto = buildAccessRequestMailto(input);
     expect(mailto.startsWith(`mailto:${ADMIN_EMAIL}?subject=`)).toBe(true);
     expect(mailto).toContain(encodeURIComponent(ACCESS_REQUEST_SUBJECT));
@@ -62,5 +64,11 @@ describe('교사 접근 권한 규칙', () => {
     expect(gmail.startsWith('https://mail.google.com/mail/?view=cm&fs=1&to=')).toBe(true);
     expect(gmail).toContain(encodeURIComponent(ADMIN_EMAIL));
     expect(gmail).toContain(encodeURIComponent(ACCESS_REQUEST_SENTENCE));
+  });
+
+  it('관리자 주소를 모르면 받는 사람을 비워 둔다', () => {
+    const input = { email: 'new.teacher@example.com' };
+    expect(buildAccessRequestMailto(input).startsWith('mailto:?subject=')).toBe(true);
+    expect(buildGmailComposeUrl(input)).toContain('&to=&su=');
   });
 });
